@@ -93,27 +93,34 @@ jobs:
           build_tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)
           report="$RUNNER_TEMP/apk-report.txt"
           : > "$report"
+          unsigned=0
           for apk in app/build/outputs/apk/*/*.apk; do
-            echo "== $(basename "$apk"): $(stat -c %s "$apk") bytes" >> "$report"
-            unzip -l "$apk" | awk '
-              $1 ~ /^[0-9]+$/ && $4 != "" {
-                size = $1; name = $4
-                if (name ~ /\.dex$/) part = "dex"
-                else if (name ~ /^lib\//) part = "native"
-                else if (name ~ /^assets\//) part = "assets"
-                else if (name == "resources.arsc") part = "resources"
-                else part = "other"
-                bytes[part] += size; total += size
-              }
-              END {
-                printf "uncompressed: dex=%d native=%d assets=%d resources=%d other=%d total=%d\n",
-                  bytes["dex"], bytes["native"], bytes["assets"], bytes["resources"], bytes["other"], total
-              }' >> "$report"
-            "$build_tools/aapt2" dump badging "$apk" \
-              | grep -E "^ *(package:|sdkVersion:|targetSdkVersion:|uses-permission:|uses-feature:|application-label:|native-code:|locales:)" \
-              >> "$report" || true
-            "$build_tools/apksigner" verify --print-certs "$apk" \
-              | grep -E "Verified using|Signer #1 certificate DN" >> "$report"
+            {
+              echo "== $(basename "$apk"): $(stat -c %s "$apk") bytes"
+              unzip -l "$apk" | awk '
+                $1 ~ /^[0-9]+$/ && $4 != "" {
+                  size = $1; name = $4
+                  if (name ~ /\.dex$/) part = "dex"
+                  else if (name ~ /^lib\//) part = "native"
+                  else if (name ~ /^assets\//) part = "assets"
+                  else if (name == "resources.arsc") part = "resources"
+                  else part = "other"
+                  bytes[part] += size; total += size
+                }
+                END {
+                  printf "uncompressed: dex=%d native=%d assets=%d resources=%d other=%d total=%d\n",
+                    bytes["dex"], bytes["native"], bytes["assets"], bytes["resources"], bytes["other"], total
+                }'
+              "$build_tools/aapt2" dump badging "$apk" \
+                | grep -E "^ *(package:|sdkVersion:|targetSdkVersion:|uses-permission:|uses-feature:|application-label:|native-code:|locales:)" \
+                || true
+              if "$build_tools/apksigner" verify --verbose --print-certs "$apk" > "$RUNNER_TEMP/signer.txt" 2>&1; then
+                grep -E "Verified using|Signer #1 certificate DN" "$RUNNER_TEMP/signer.txt" || true
+              else
+                echo "NOT SIGNED"
+                unsigned=1
+              fi
+            } >> "$report"
           done
           {
             echo '## APKs'
@@ -128,6 +135,7 @@ jobs:
           echo "::notice title=APK report::$text"
 
           # The app must be installable and must not be able to record or read the user's files.
+          [ "$unsigned" -eq 0 ]
           ! grep -qE "uses-permission: name='android.permission.(RECORD_AUDIO|WRITE_EXTERNAL_STORAGE|READ_EXTERNAL_STORAGE|READ_MEDIA_IMAGES|READ_MEDIA_VIDEO|READ_MEDIA_VISUAL_USER_SELECTED)'" "$report"
 
       - name: Upload the debug APK for arm64-v8a
