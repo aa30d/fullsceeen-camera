@@ -138,23 +138,57 @@ jobs:
           [ "$unsigned" -eq 0 ]
           ! grep -qE "uses-permission: name='android.permission.(RECORD_AUDIO|WRITE_EXTERNAL_STORAGE|READ_EXTERNAL_STORAGE|READ_MEDIA_IMAGES|READ_MEDIA_VIDEO|READ_MEDIA_VISUAL_USER_SELECTED)'" "$report"
 
+      # MediaPipe creates its logger in Graph.<clinit> with FluentLogger.forEnclosingClass(),
+      # which looks for a FluentLogger frame on the stack. R8 inlines those small methods in
+      # the release build, the frame is gone and MediaPipe cannot start. The keep rules in
+      # app/proguard-rules.pro preserve the frames; this step proves they are still there.
       - name: Check the logger of MediaPipe
         run: |
           set -o pipefail
           build_tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)
           dir="$RUNNER_TEMP/release-dex"
+          dump="$RUNNER_TEMP/dexdump.txt"
           rm -rf "$dir"
           mkdir -p "$dir"
           unzip -q -o app/build/outputs/apk/release/app-universal-release.apk 'classes*.dex' -d "$dir"
-          "$build_tools/dexdump" -d "$dir"/classes*.dex > "$RUNNER_TEMP/dexdump.txt"
+          if ! ls "$dir"/classes*.dex > /dev/null 2>&1; then
+            echo "::error title=MediaPipe logger check::No classes*.dex inside the release APK."
+            exit 1
+          fi
+          "$build_tools/dexdump" -d "$dir"/classes*.dex > "$dump"
+          if [ ! -s "$dump" ]; then
+            echo "::error title=MediaPipe logger check::dexdump printed nothing for the release APK."
+            exit 1
+          fi
 
-          # Flogger finds the class that logged by walking the stack, so the call that
-          # walks it must still be a call in the release build. Without the keep rules in
-          # app/proguard-rules.pro R8 inlines it and MediaPipe cannot start.
-          if grep -q "Lcom/google/common/flogger/.*CallerFinder;->getStackTraceElement" "$RUNNER_TEMP/dexdump.txt"; then
+          # 1. Each method of the lookup must exist as a method of its own class.
+          missing=""
+          check_method() {
+            if ! grep -A3 -F "(in $1)" "$dump" | grep -q "name *: '$2'"; then
+              missing="$missing $1->$2"
+            fi
+          }
+          check_method 'Lcom/google/common/flogger/FluentLogger;' forEnclosingClass
+          check_method 'Lcom/google/common/flogger/backend/system/StackBasedCallerFinder;' findLoggingClass
+          check_method 'Lcom/google/common/flogger/util/CallerFinder;' findCallerOf
+
+          # 2. The static initialiser of Graph must still call forEnclosingClass().
+          clinit=$(awk '
+            /^ *Class descriptor/ { in_graph = ($0 ~ /Lcom\/google\/mediapipe\/framework\/Graph;/); in_clinit = 0 }
+            /^ *#[0-9]+ +: \(in / { in_clinit = 0 }
+            in_graph && /name +: .<clinit>./ { in_clinit = 1 }
+            in_graph && in_clinit { print }
+          ' "$dump")
+          if ! grep -q 'invoke-static.*Lcom/google/common/flogger/FluentLogger;->forEnclosingClass' <<< "$clinit"; then
+            missing="$missing Graph.<clinit> does not call FluentLogger.forEnclosingClass()"
+          fi
+
+          if [ -z "$missing" ]; then
             echo "The caller lookup of Flogger is intact in the release build."
+            echo "::notice title=MediaPipe logger::FluentLogger.forEnclosingClass, StackBasedCallerFinder.findLoggingClass and CallerFinder.findCallerOf are separate methods, and Graph.<clinit> calls forEnclosingClass."
           else
-            echo "::error title=MediaPipe logger broken::Flogger's caller lookup was inlined by R8; MediaPipe will fail to start in the release build."
+            found=$(grep -o 'Lcom/google/common/flogger/[A-Za-z0-9_/$]*;' "$dump" | sort -u | tr '\n' ' ' | cut -c1-600)
+            echo "::error title=MediaPipe logger broken::Missing in the release build:$missing Flogger classes found: $found"
             exit 1
           fi
 

@@ -10,11 +10,12 @@
 -dontwarn javax.annotation.**
 -dontwarn androidx.annotation.**
 
-# MediaPipe logs through Flogger, which finds the class that wrote a message by looking
-# for its own frame on the stack. R8 inlines those small helper methods away in release
-# builds, so the frame is gone and MediaPipe fails while it initialises its graph with
-# "IllegalStateException: no caller found on the stack for:
-# com.google.common.flogger.api.Logger". Keeping the classes keeps their frames.
+# MediaPipe creates its logger with FluentLogger.forEnclosingClass(). That method finds the
+# class that asked for the logger by walking the stack for a FluentLogger frame
+# (StackBasedCallerFinder.findLoggingClass -> CallerFinder.findCallerOf). R8 inlines those
+# small methods into their callers in release builds, so the frame is gone and the static
+# initialiser of Graph fails with "IllegalStateException: no caller found on the stack for:
+# <FluentLogger>". Keeping the classes keeps their methods, and with them the frames.
 -keep class com.google.common.flogger.** { *; }
 -keep interface com.google.common.flogger.** { *; }
 
