@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">دوربین تمام‌صفحه</string>
+
+    <string name="camera">دوربین</string>
+    <string name="camera_front">جلو</string>
+    <string name="camera_back">پشت</string>
+    <string name="camera_external">خارجی</string>
+    <string name="camera_unknown">دوربین %1$s</string>
+
+    <string name="quality">کیفیت</string>
+    <string name="quality_sd">SD</string>
+    <string name="quality_hd">HD</string>
+    <string name="quality_fhd">فول اچ‌دی</string>
+    <string name="quality_qhd">QHD</string>
+    <string name="quality_uhd">4K UHD</string>
+
+    <string name="aspect">نسبت تصویر</string>
+    <string name="aspect_auto">خودکار</string>
+
+    <string name="background">پس‌زمینه</string>
+    <string name="bg_off">خاموش</string>
+    <string name="bg_color">رنگ</string>
+    <string name="bg_gradient">گرادیان</string>
+    <string name="bg_image">تصویر</string>
+    <string name="choose_color">رنگ پس‌زمینه</string>
+    <string name="choose_gradient">گرادیان پس‌زمینه</string>
+    <string name="hue">رنگ</string>
+    <string name="saturation">اشباع</string>
+    <string name="brightness">روشنایی</string>
+
+    <string name="gradient_sunset">غروب</string>
+    <string name="gradient_ocean">اقیانوس</string>
+    <string name="gradient_forest">جنگل</string>
+    <string name="gradient_purple">بنفش</string>
+    <string name="gradient_peach">هلویی</string>
+    <string name="gradient_night">شب</string>
+    <string name="gradient_gray">خاکستری</string>
+    <string name="gradient_sky">آسمان</string>
+
+    <string name="popup">پنجره کوچک</string>
+    <string name="popup_on">روشن</string>
+    <string name="popup_off">خاموش</string>
+
+    <string name="ok">تأیید</string>
+    <string name="cancel">لغو</string>
+
+    <string name="permission_required">برای نمایش پیش‌نمایش، مجوز دوربین لازم است.</string>
+    <string name="grant">اعطای مجوز</string>
+    <string name="open_settings">تنظیمات</string>
+
+    <string name="camera_error">خطای دوربین (%1$d)</string>
+    <string name="camera_error_generic">خطای دوربین</string>
+    <string name="camera_in_use">دوربین توسط برنامه دیگری در حال استفاده است.</string>
+    <string name="bg_failed">تغییر پس‌زمینه روی این دستگاه در دسترس نیست.</string>
+    <string name="image_load_failed">بارگذاری تصویر ممکن نشد.</string>
+
+    <string name="notification_title">دوربین تمام‌صفحه</string>
+    <string name="notification_text">دوربین در حال اجراست</string>
+    <string name="stop">توقف</string>
+
+    <string name="info_format">%1$s · %2$s×%3$s · %4$s فریم بر ثانیه</string>
+</resources>

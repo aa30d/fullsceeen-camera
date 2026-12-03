@@ -1,0 +1,97 @@
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+}
+
+// Optional release signing. Provide the keystore through the environment (see the workflow).
+val releaseKeystore = providers.environmentVariable("KEYSTORE_FILE").orNull
+    ?.takeIf { it.isNotBlank() && file(it).exists() }
+
+android {
+    namespace = "com.aa30d.fullscreencamera"
+    compileSdk = 35
+
+    defaultConfig {
+        applicationId = "com.aa30d.fullscreencamera"
+        minSdk = 24
+        targetSdk = 35
+        versionCode = 1
+        versionName = "1.0"
+    }
+
+    signingConfigs {
+        create("release") {
+            if (releaseKeystore != null) {
+                storeFile = file(releaseKeystore)
+                storePassword = providers.environmentVariable("KEYSTORE_PASSWORD").orNull
+                keyAlias = providers.environmentVariable("KEY_ALIAS").orNull
+                keyPassword = providers.environmentVariable("KEY_PASSWORD").orNull
+            }
+        }
+    }
+
+    buildTypes {
+        debug {
+            isMinifyEnabled = false
+        }
+        release {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+            )
+            // Without a keystore the release APK is signed with the standard Android debug key,
+            // so that the artifact can be installed and tested right away.
+            signingConfig = if (releaseKeystore != null) {
+                signingConfigs.getByName("release")
+            } else {
+                signingConfigs.getByName("debug")
+            }
+        }
+    }
+
+    // One APK per ABI keeps the download small; the universal APK is there for convenience.
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("arm64-v8a", "armeabi-v7a")
+            isUniversalApk = true
+        }
+    }
+
+    lint {
+        abortOnError = false
+        checkReleaseBuilds = false
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    kotlinOptions {
+        jvmTarget = "17"
+    }
+
+    androidResources {
+        // MediaPipe memory-maps the model, so it must be stored uncompressed.
+        noCompress += "tflite"
+    }
+
+    packaging {
+        resources {
+            excludes += setOf(
+                "META-INF/*.kotlin_module",
+                "META-INF/*.version",
+                "META-INF/DEPENDENCIES",
+                "DebugProbesKt.bin",
+            )
+        }
+    }
+}
+
+dependencies {
+    implementation("com.google.mediapipe:tasks-vision:1.2.2")
+}
