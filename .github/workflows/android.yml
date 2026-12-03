@@ -143,7 +143,6 @@ jobs:
       # the release build, the frame is gone and MediaPipe cannot start. The keep rules in
       # app/proguard-rules.pro preserve the frames; this step proves they are still there.
       - name: Check the logger of MediaPipe
-        continue-on-error: true
         run: |
           set -o pipefail
           build_tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)
@@ -180,30 +179,10 @@ jobs:
             in_graph && /name +: .<clinit>./ { in_clinit = 1 }
             in_graph && in_clinit { print }
           ' "$dump")
-          if ! grep -q 'invoke-static.*Lcom/google/common/flogger/FluentLogger;->forEnclosingClass' <<< "$clinit"; then
+          # dexdump prints the method either as "Class;->name(" or as "Class;.name:(".
+          if ! grep -Eq 'invoke-static.*Lcom/google/common/flogger/FluentLogger;[-.]>?forEnclosingClass' <<< "$clinit"; then
             missing="$missing Graph.<clinit> does not call FluentLogger.forEnclosingClass()"
           fi
-
-          # TEMPORARY diagnostics, removed once the check is calibrated.
-          {
-            echo "dex files: $(ls "$dir" | tr '\n' ' ')"
-            echo "Graph.<clinit> lines: $(printf '%s\n' "$clinit" | wc -l)"
-            printf '%s\n' "$clinit" | cut -c1-200 | head -25
-            echo "--- Graph methods"
-            grep -A1 -F "(in Lcom/google/mediapipe/framework/Graph;)" "$dump" | grep "name " | cut -c1-120 | head -30
-          } > "$RUNNER_TEMP/diag-graph.txt"
-          {
-            echo "--- forEnclosingClass references: $(grep -c 'forEnclosingClass' "$dump")"
-            awk '
-              /^ *Class descriptor/ { cls = $0 }
-              /^ *#[0-9]+ +: \(in / { m = $0; if ((getline nm) > 0) m = nm; next }
-              /forEnclosingClass/ { print cls " | " m " | " $0 }
-            ' "$dump" | cut -c1-300 | head -14
-          } > "$RUNNER_TEMP/diag-callers.txt"
-          for part in graph callers; do
-            msg=$(sed -e 's/%/%%/g' -e 's/$/%0A/' "$RUNNER_TEMP/diag-$part.txt" | tr -d '\n')
-            echo "::notice title=MediaPipe logger dump ($part)::$msg"
-          done
 
           if [ -z "$missing" ]; then
             echo "The caller lookup of Flogger is intact in the release build."
