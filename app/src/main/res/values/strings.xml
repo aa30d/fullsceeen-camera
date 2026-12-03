@@ -46,18 +46,23 @@
     <string name="rotation_toast">Picture rotation: %1$d°</string>
 
     <string name="lock">Lock</string>
-    <string name="lock_on">Lock mode is on. Hold the screen for 5 seconds to unlock.</string>
+    <string name="lock_on">Lock mode is on. Hold the screen for 5 seconds, then confirm with your fingerprint or screen lock.</string>
     <string name="lock_hold">Keep holding to unlock</string>
-    <string name="lock_set_password">Choose a password for the lock</string>
-    <string name="lock_enter_password">Enter the password to unlock</string>
-    <string name="password">Password</string>
-    <string name="password_repeat">Repeat the password</string>
-    <string name="lock_password_empty">Choose a password first.</string>
-    <string name="lock_password_mismatch">The passwords do not match.</string>
-    <string name="lock_wrong_password">Wrong password.</string>
+    <string name="lock_needs_screen_lock">The lock mode is left with the lock of the device. Set a PIN, pattern or password for the screen first.</string>
+    <string name="lock_no_screen_lock">This device has no screen lock any more. End the lock mode?</string>
+    <string name="unlock_title">Unlock</string>
+    <string name="unlock_subtitle">Use your fingerprint or screen lock</string>
 
     <string name="ok">OK</string>
     <string name="cancel">Cancel</string>
+    <string name="close">Close</string>
+
+    <string name="log_title">Error log</string>
+    <string name="log_save">Save</string>
+    <string name="log_share">Share</string>
+    <string name="log_saved">Log saved to %1$s</string>
+    <string name="log_save_failed">The log could not be saved.</string>
+    <string name="log_share_failed">Nothing on this device can share the log.</string>
 
     <string name="permission_required">Camera permission is required to show the preview.</string>
     <string name="grant">Grant</string>
@@ -68,7 +73,7 @@
     <string name="camera_error">Camera error (%1$d)</string>
     <string name="camera_error_generic">Camera error</string>
     <string name="camera_in_use">The camera is being used by another app.</string>
-    <string name="bg_failed">Background replacement is not available on this device.</string>
+    <string name="bg_failed">Background replacement could not start. The log was saved.</string>
     <string name="image_load_failed">Could not load the image.</string>
 
     <string name="notification_title">Fullscreen Camera</string>

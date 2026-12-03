@@ -5,6 +5,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- The lock mode is left with the fingerprint or the screen lock of the device. -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
 
     <!-- Not required: the app also works with USB cameras and on devices without a camera. -->
     <uses-feature android:name="android.hardware.camera" android:required="false" />

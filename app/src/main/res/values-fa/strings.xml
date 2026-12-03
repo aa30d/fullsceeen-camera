@@ -46,18 +46,23 @@
     <string name="rotation_toast">چرخش تصویر: %1$d درجه</string>
 
     <string name="lock">قفل</string>
-    <string name="lock_on">حالت قفل روشن شد. برای باز کردن، صفحه را ۵ ثانیه نگه دارید.</string>
+    <string name="lock_on">حالت قفل روشن شد. صفحه را ۵ ثانیه نگه دارید و سپس با اثر انگشت یا رمز دستگاه تأیید کنید.</string>
     <string name="lock_hold">برای باز کردن قفل نگه دارید</string>
-    <string name="lock_set_password">یک رمز برای قفل انتخاب کنید</string>
-    <string name="lock_enter_password">برای باز کردن قفل رمز را وارد کنید</string>
-    <string name="password">رمز</string>
-    <string name="password_repeat">تکرار رمز</string>
-    <string name="lock_password_empty">اول یک رمز انتخاب کنید.</string>
-    <string name="lock_password_mismatch">رمزها یکسان نیستند.</string>
-    <string name="lock_wrong_password">رمز اشتباه است.</string>
+    <string name="lock_needs_screen_lock">خروج از حالت قفل با قفل خود دستگاه انجام می‌شود. ابتدا برای صفحه یک پین، الگو یا رمز تنظیم کنید.</string>
+    <string name="lock_no_screen_lock">این دستگاه دیگر قفل صفحه ندارد. حالت قفل پایان یابد؟</string>
+    <string name="unlock_title">باز کردن قفل</string>
+    <string name="unlock_subtitle">از اثر انگشت یا رمز صفحه استفاده کنید</string>
 
     <string name="ok">تأیید</string>
     <string name="cancel">لغو</string>
+    <string name="close">بستن</string>
+
+    <string name="log_title">لاگ خطا</string>
+    <string name="log_save">ذخیره</string>
+    <string name="log_share">ارسال</string>
+    <string name="log_saved">لاگ در %1$s ذخیره شد</string>
+    <string name="log_save_failed">ذخیرهٔ لاگ ممکن نشد.</string>
+    <string name="log_share_failed">برنامه‌ای برای ارسال لاگ روی این دستگاه نیست.</string>
 
     <string name="permission_required">برای نمایش پیش‌نمایش، مجوز دوربین لازم است.</string>
     <string name="grant">اعطای مجوز</string>
@@ -68,7 +73,7 @@
     <string name="camera_error">خطای دوربین (%1$d)</string>
     <string name="camera_error_generic">خطای دوربین</string>
     <string name="camera_in_use">دوربین توسط برنامه دیگری در حال استفاده است.</string>
-    <string name="bg_failed">تغییر پس‌زمینه روی این دستگاه در دسترس نیست.</string>
+    <string name="bg_failed">تغییر پس‌زمینه اجرا نشد. لاگ ذخیره شد.</string>
     <string name="image_load_failed">بارگذاری تصویر ممکن نشد.</string>
 
     <string name="notification_title">دوربین تمام‌صفحه</string>

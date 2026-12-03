@@ -29,8 +29,9 @@ something else is done on the phone.
   clockwise, for a camera that reports a wrong orientation.
 - **Lock mode.** The lock button in the top corner hides the controls and pins the app, so
   that nothing reacts to touch any more. It ends when the connected display is unplugged, or
-  by holding the screen for five seconds and entering the password that was chosen when the
-  lock was first switched on.
+  by holding the screen for five seconds and confirming with the lock of the device: a
+  fingerprint, or the PIN, pattern or password of its screen lock. The app stores no
+  password of its own. Without a screen lock on the device the mode cannot be switched on.
 - **Aspect ratio.** *Auto* follows the display. The fixed ratios (16:9, 4:3, 1:1, 21:9, 9:16)
   put the picture into a box with that shape, which is useful when the connected display has
   a different shape than the phone.
@@ -42,6 +43,9 @@ something else is done on the phone.
   cameras).
 - **Background replacement.** MediaPipe segments the person in real time and the background
   can be replaced with a colour, a gradient or an image picked from the gallery.
+- **Error log.** When background replacement cannot start, the app saves its log to the
+  Downloads folder and shows it, with buttons to save and share it. A long press on the
+  info text in the top corner shows the log at any time.
 - **Controls hide themselves** after five seconds without touch, or on a connected display.
   A tap brings them back.
 - **English and Persian only**, following the system language (per-app language is available
@@ -103,8 +107,9 @@ app/src/main/java/com/aa30d/fullscreencamera/
 │   └── CameraInfo.kt               one camera of the device
 ├── ui/ChipView.kt                  one control of the bottom row
 └── util/
+    ├── DiagLog.kt                  reads the log of the app and stores it as a file
     ├── ImageStore.kt               stores the picked gallery image privately
-    └── Lock.kt                     password and state of the lock mode
+    └── Lock.kt                     state of the lock mode
 ```
 
 The app deliberately uses only platform APIs (Camera2, OpenGL, `Activity`) plus MediaPipe,

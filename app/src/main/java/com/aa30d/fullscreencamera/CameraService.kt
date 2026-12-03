@@ -157,7 +157,8 @@ class CameraService : Service() {
         val external = displayManager.displays.any { it.displayId != Display.DEFAULT_DISPLAY }
         // The lock mode ends as soon as the last connected display is unplugged. The screen
         // itself leaves the pinned state when it is running; without it there is nothing
-        // pinned. A lock that was turned on without any display stays until its password.
+        // pinned. A lock that was turned on without any display stays until the device
+        // confirms the unlock.
         if (!external && hadExternalDisplay && Lock.isOn(this)) Lock.setOn(this, false)
         hadExternalDisplay = external
     }

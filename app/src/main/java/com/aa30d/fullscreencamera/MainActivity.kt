@@ -3,24 +3,28 @@ package com.aa30d.fullscreencamera
 import android.Manifest
 import android.app.Activity
 import android.app.AlertDialog
+import android.app.KeyguardManager
 import android.app.PictureInPictureParams
 import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.graphics.Typeface
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
+import android.hardware.biometrics.BiometricManager
+import android.hardware.biometrics.BiometricPrompt
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.display.DisplayManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.CancellationSignal
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.provider.MediaStore
 import android.provider.Settings
-import android.text.InputType
 import android.util.Log
 import android.util.Rational
 import android.view.Display
@@ -36,14 +40,15 @@ import android.view.WindowInsetsController
 import android.view.WindowManager
 import android.widget.BaseAdapter
 import android.widget.Button
-import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.GridLayout
+import android.widget.HorizontalScrollView
 import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.ListView
 import android.widget.PopupWindow
 import android.widget.ProgressBar
+import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
@@ -53,6 +58,7 @@ import com.aa30d.fullscreencamera.camera.CameraEngine
 import com.aa30d.fullscreencamera.camera.CameraInfo
 import com.aa30d.fullscreencamera.camera.Quality
 import com.aa30d.fullscreencamera.ui.ChipView
+import com.aa30d.fullscreencamera.util.DiagLog
 import com.aa30d.fullscreencamera.util.ImageStore
 import com.aa30d.fullscreencamera.util.Lock
 
@@ -78,6 +84,7 @@ class MainActivity : Activity() {
         const val REQ_PERMISSIONS = 1
         const val REQ_NOTIFICATION = 2
         const val REQ_PICK_IMAGE = 3
+        const val REQ_UNLOCK = 4
         const val HIDE_DELAY_MS = 5000L
         const val HOLD_MS = 5000L
         const val HOLD_FEEDBACK_MS = 300L
@@ -166,7 +173,7 @@ class MainActivity : Activity() {
 
     private val unlockRunnable = Runnable {
         holdPanel.visibility = View.GONE
-        showUnlockDialog()
+        requestUnlock()
     }
 
     private val holdTick = object : Runnable {
@@ -194,7 +201,10 @@ class MainActivity : Activity() {
         }
 
         override fun onEngineMessage(message: CameraEngine.Message) {
-            if (message.resId == R.string.bg_failed) setBackgroundMode(BgMode.OFF)
+            if (message.resId == R.string.bg_failed) {
+                setBackgroundMode(BgMode.OFF)
+                onBackgroundFailed()
+            }
             val text = if (message.arg != 0) getString(message.resId, message.arg) else getString(message.resId)
             Toast.makeText(this@MainActivity, text, Toast.LENGTH_SHORT).show()
         }
@@ -260,6 +270,11 @@ class MainActivity : Activity() {
 
         previewView.holder.addCallback(surfaceCallback)
         previewView.setOnClickListener { setUiVisible(false) }
+        // The log of the app is one long press away, for when something else goes wrong.
+        infoView.setOnLongClickListener {
+            showLog()
+            true
+        }
         previewView.addOnLayoutChangeListener { _, l, t, r, b, ol, ot, or, ob ->
             if (l != ol || t != ot || r != or || b != ob) updatePipParams()
         }
@@ -328,6 +343,11 @@ class MainActivity : Activity() {
     @Suppress("DEPRECATION")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQ_UNLOCK) {
+            // The device asked for its screen lock and the user passed it.
+            if (resultCode == RESULT_OK) unlock()
+            return
+        }
         if (requestCode != REQ_PICK_IMAGE) return
         val uri = data?.data
         if (resultCode != RESULT_OK || uri == null) return
@@ -387,7 +407,7 @@ class MainActivity : Activity() {
     @Deprecated("Deprecated in Java")
     @Suppress("DEPRECATION")
     override fun onBackPressed() {
-        // The lock mode stays until the password is entered or the display is unplugged.
+        // The lock mode stays until the device confirms the unlock or the display is unplugged.
         if (!locked) super.onBackPressed()
     }
 
@@ -681,7 +701,17 @@ class MainActivity : Activity() {
     // ---- Lock mode ----
 
     private fun onLockButton() {
-        if (Lock.hasPassword(this)) lock() else showSetPasswordDialog()
+        if (isDeviceSecure()) {
+            lock()
+            return
+        }
+        // Leaving the mode is confirmed with the lock of the device, so one has to exist.
+        val dialog = AlertDialog.Builder(this)
+            .setMessage(R.string.lock_needs_screen_lock)
+            .setPositiveButton(R.string.open_settings) { _, _ -> openSecuritySettings() }
+            .setNegativeButton(R.string.cancel, null)
+            .create()
+        showDialog(dialog)
     }
 
     /** Hides the controls and pins the app, so that only the unlock gesture is left. */
@@ -725,68 +755,90 @@ class MainActivity : Activity() {
         holdPanel.visibility = View.GONE
     }
 
-    private fun passwordInput(hintRes: Int): EditText = EditText(this).apply {
-        inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-        hint = getString(hintRes)
-        isSingleLine = true
-    }
+    private fun isDeviceSecure(): Boolean =
+        getSystemService(KeyguardManager::class.java)?.isDeviceSecure == true
 
-    private fun dialogContainer(vararg views: View): LinearLayout = LinearLayout(this).apply {
-        orientation = LinearLayout.VERTICAL
-        val side = dp(20)
-        setPadding(side, dp(4), side, 0)
-        for (view in views) {
-            addView(
-                view,
-                LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
-                ),
-            )
+    private fun openSecuritySettings() {
+        try {
+            startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS))
+        } catch (e: Exception) {
+            Log.w(TAG, "Unable to open the security settings", e)
         }
     }
 
-    private fun showSetPasswordDialog() {
-        val first = passwordInput(R.string.password)
-        val second = passwordInput(R.string.password_repeat)
-        val dialog = AlertDialog.Builder(this)
-            .setTitle(R.string.lock_set_password)
-            .setView(dialogContainer(first, second))
-            .setPositiveButton(R.string.ok, null)
-            .setNegativeButton(R.string.cancel, null)
-            .create()
-        showDialog(dialog)
-        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-            val password = first.text.toString()
-            when {
-                password.isEmpty() -> toast(R.string.lock_password_empty)
-                password != second.text.toString() -> toast(R.string.lock_password_mismatch)
-                else -> {
-                    Lock.setPassword(this, password)
-                    dialog.dismiss()
-                    lock()
-                }
-            }
+    /**
+     * Asks the device who may leave the lock mode: a fingerprint, or the PIN, pattern or
+     * password of its screen lock. The app sees none of it and stores nothing.
+     */
+    private fun requestUnlock() {
+        if (!isDeviceSecure()) {
+            // The screen lock was removed while the mode was on. There is nothing left to
+            // ask for, so leaving the mode is confirmed with a plain question.
+            val dialog = AlertDialog.Builder(this)
+                .setMessage(R.string.lock_no_screen_lock)
+                .setPositiveButton(R.string.ok) { _, _ -> unlock() }
+                .setNegativeButton(R.string.cancel, null)
+                .create()
+            showDialog(dialog)
+            return
         }
-    }
-
-    private fun showUnlockDialog() {
-        val input = passwordInput(R.string.password)
-        val dialog = AlertDialog.Builder(this)
-            .setTitle(R.string.lock_enter_password)
-            .setView(dialogContainer(input))
-            .setPositiveButton(R.string.ok, null)
-            .setNegativeButton(R.string.cancel, null)
-            .create()
-        showDialog(dialog)
-        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-            if (Lock.check(this, input.text.toString())) {
-                dialog.dismiss()
-                unlock()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val builder = BiometricPrompt.Builder(this)
+                .setTitle(getString(R.string.unlock_title))
+                .setSubtitle(getString(R.string.unlock_subtitle))
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                builder.setAllowedAuthenticators(
+                    BiometricManager.Authenticators.BIOMETRIC_STRONG or
+                        BiometricManager.Authenticators.DEVICE_CREDENTIAL,
+                )
             } else {
-                input.setText("")
-                toast(R.string.lock_wrong_password)
+                @Suppress("DEPRECATION")
+                builder.setDeviceCredentialAllowed(true)
             }
+            val prompt = try {
+                builder.build()
+            } catch (e: Exception) {
+                Log.w(TAG, "Unable to build the unlock prompt", e)
+                return
+            }
+            try {
+                prompt.authenticate(
+                    CancellationSignal(),
+                    mainExecutor,
+                    object : BiometricPrompt.AuthenticationCallback() {
+                        override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                            Log.i(TAG, "Unlock was not confirmed ($errorCode): $errString")
+                        }
+
+                        override fun onAuthenticationHelp(helpCode: Int, helpString: CharSequence) = Unit
+
+                        override fun onAuthenticationSucceeded(
+                            result: BiometricPrompt.AuthenticationResult,
+                        ) {
+                            unlock()
+                        }
+
+                        override fun onAuthenticationFailed() = Unit
+                    },
+                )
+            } catch (e: Exception) {
+                Log.w(TAG, "Unable to show the unlock prompt", e)
+            }
+            return
+        }
+        // Android 9 and older: the prompt of the system knows only the screen lock.
+        @Suppress("DEPRECATION")
+        val intent = getSystemService(KeyguardManager::class.java)
+            ?.createConfirmDeviceCredentialIntent(getString(R.string.unlock_title), null)
+        if (intent == null) {
+            toast(R.string.lock_needs_screen_lock)
+            return
+        }
+        try {
+            @Suppress("DEPRECATION")
+            startActivityForResult(intent, REQ_UNLOCK)
+        } catch (e: Exception) {
+            Log.w(TAG, "Unable to show the unlock prompt", e)
         }
     }
 
@@ -902,7 +954,7 @@ class MainActivity : Activity() {
         val external = displays.any { it.displayId != Display.DEFAULT_DISPLAY }
         if (external && !hadExternalDisplay && !locked) setUiVisible(false)
         // Unplugging the last display ends the lock mode; a lock turned on without any
-        // display stays until the password is entered.
+        // display stays until the device confirms the unlock.
         if (!external && hadExternalDisplay && locked) unlock()
         hadExternalDisplay = external
 
@@ -1050,6 +1102,89 @@ class MainActivity : Activity() {
         view.isAllCaps = true
         view.setPadding(dp(16), dp(10), dp(16), dp(6))
         return view
+    }
+
+    // ---- Log ----
+
+    /**
+     * Background replacement could not start. The reason is only in the log, so the log is
+     * stored and shown; while the lock mode is on it is only stored.
+     */
+    private fun onBackgroundFailed() {
+        val show = !locked
+        Thread {
+            val text = DiagLog.read(this)
+            val savedTo = DiagLog.save(this, text)
+            runOnUiThread {
+                if (isFinishing) return@runOnUiThread
+                if (savedTo == null) toast(R.string.log_save_failed)
+                if (show && !locked) showLogDialog(text)
+            }
+        }.start()
+    }
+
+    /** Reads the log of the app and shows it. */
+    private fun showLog() {
+        Thread {
+            val text = DiagLog.read(this)
+            runOnUiThread { if (!isFinishing && !locked) showLogDialog(text) }
+        }.start()
+    }
+
+    private fun showLogDialog(text: String) {
+        val body = TextView(this).apply {
+            this.text = text
+            typeface = Typeface.MONOSPACE
+            textSize = 11f
+            setTextColor(getColor(R.color.text_primary))
+            setTextIsSelectable(true)
+            setPadding(dp(16), dp(8), dp(16), dp(8))
+        }
+        val horizontal = HorizontalScrollView(this).apply {
+            addView(
+                body,
+                FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.WRAP_CONTENT,
+                    FrameLayout.LayoutParams.WRAP_CONTENT,
+                ),
+            )
+        }
+        val scroll = ScrollView(this).apply { addView(horizontal) }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle(R.string.log_title)
+            .setView(scroll)
+            .setPositiveButton(R.string.log_save) { _, _ -> saveLog(text) }
+            .setNeutralButton(R.string.log_share) { _, _ -> shareLog(text) }
+            .setNegativeButton(R.string.close, null)
+            .create()
+        showDialog(dialog)
+    }
+
+    private fun saveLog(text: String) {
+        Thread {
+            val savedTo = DiagLog.save(this, text)
+            runOnUiThread {
+                if (savedTo != null) {
+                    toast(getString(R.string.log_saved, savedTo))
+                } else {
+                    toast(R.string.log_save_failed)
+                }
+            }
+        }.start()
+    }
+
+    private fun shareLog(text: String) {
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, getString(R.string.log_title))
+            putExtra(Intent.EXTRA_TEXT, DiagLog.shareText(text))
+        }
+        try {
+            startActivity(Intent.createChooser(intent, getString(R.string.log_share)))
+        } catch (e: Exception) {
+            Log.w(TAG, "Nothing on this device can share the log", e)
+            toast(R.string.log_share_failed)
+        }
     }
 
     // ---- Helpers ----
