@@ -80,17 +80,6 @@ jobs:
           fi
           exit "$status"
 
-      - name: Report the dependencies
-        if: failure()
-        run: |
-          ./gradlew --no-daemon :app:dependencies --configuration debugRuntimeClasspath 2>&1 \
-            | cut -c1-300 | head -c 12000 > "$RUNNER_TEMP/dependencies.txt" || true
-          text=$(cat "$RUNNER_TEMP/dependencies.txt")
-          text=${text//'%'/'%25'}
-          text=${text//$'\r'/'%0D'}
-          text=${text//$'\n'/'%0A'}
-          echo "::error title=Debug runtime dependencies::$text"
-
       - name: Upload the Gradle log
         if: failure()
         uses: actions/upload-artifact@v7
@@ -99,28 +88,88 @@ jobs:
           path: ${{ runner.temp }}/gradle.log
           if-no-files-found: ignore
 
-      - name: Show the APKs
+      - name: Check the APKs
         run: |
+          build_tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)
+          report="$RUNNER_TEMP/apk-report.txt"
+          : > "$report"
+          for apk in app/build/outputs/apk/*/*.apk; do
+            echo "== $(basename "$apk"): $(stat -c %s "$apk") bytes" >> "$report"
+            unzip -l "$apk" | awk '
+              $1 ~ /^[0-9]+$/ && $4 != "" {
+                size = $1; name = $4
+                if (name ~ /\.dex$/) part = "dex"
+                else if (name ~ /^lib\//) part = "native"
+                else if (name ~ /^assets\//) part = "assets"
+                else if (name == "resources.arsc") part = "resources"
+                else part = "other"
+                bytes[part] += size; total += size
+              }
+              END {
+                printf "uncompressed: dex=%d native=%d assets=%d resources=%d other=%d total=%d\n",
+                  bytes["dex"], bytes["native"], bytes["assets"], bytes["resources"], bytes["other"], total
+              }' >> "$report"
+            "$build_tools/aapt2" dump badging "$apk" \
+              | grep -E "^ *(package:|sdkVersion:|targetSdkVersion:|uses-permission:|uses-feature:|application-label:|native-code:|locales:)" \
+              >> "$report" || true
+            "$build_tools/apksigner" verify --print-certs "$apk" \
+              | grep -E "Verified using|Signer #1 certificate DN" >> "$report"
+          done
           {
             echo '## APKs'
-            echo '| File | Size |'
-            echo '| --- | --- |'
-            find app/build/outputs/apk -name '*.apk' -printf '| %f | %s bytes |\n' | sort
-          } | tee -a "$GITHUB_STEP_SUMMARY"
-          ls -lh app/build/outputs/apk/debug app/build/outputs/apk/release
+            echo '```'
+            cat "$report"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          text=$(head -c 12000 "$report")
+          text=${text//'%'/'%25'}
+          text=${text//$'\r'/'%0D'}
+          text=${text//$'\n'/'%0A'}
+          echo "::notice title=APK report::$text"
 
-      - name: Upload the debug APKs
+          # The app must be installable and must not be able to record or read the user's files.
+          ! grep -qE "uses-permission: name='android.permission.(RECORD_AUDIO|WRITE_EXTERNAL_STORAGE|READ_EXTERNAL_STORAGE|READ_MEDIA_IMAGES|READ_MEDIA_VIDEO|READ_MEDIA_VISUAL_USER_SELECTED)'" "$report"
+
+      - name: Upload the debug APK for arm64-v8a
         uses: actions/upload-artifact@v7
         with:
-          name: fullscreen-camera-debug
-          path: app/build/outputs/apk/debug/*.apk
+          name: fullscreen-camera-debug-arm64-v8a
+          path: app/build/outputs/apk/debug/app-arm64-v8a-debug.apk
           if-no-files-found: error
 
-      - name: Upload the release APKs
+      - name: Upload the debug APK for armeabi-v7a
         uses: actions/upload-artifact@v7
         with:
-          name: fullscreen-camera-release
+          name: fullscreen-camera-debug-armeabi-v7a
+          path: app/build/outputs/apk/debug/app-armeabi-v7a-debug.apk
+          if-no-files-found: error
+
+      - name: Upload the debug APK for all ABIs
+        uses: actions/upload-artifact@v7
+        with:
+          name: fullscreen-camera-debug-universal
+          path: app/build/outputs/apk/debug/app-universal-debug.apk
+          if-no-files-found: error
+
+      - name: Upload the release APK for arm64-v8a
+        uses: actions/upload-artifact@v7
+        with:
+          name: fullscreen-camera-release-arm64-v8a
+          path: app/build/outputs/apk/release/app-arm64-v8a-release.apk
+          if-no-files-found: error
+
+      - name: Upload the release APK for armeabi-v7a
+        uses: actions/upload-artifact@v7
+        with:
+          name: fullscreen-camera-release-armeabi-v7a
+          path: app/build/outputs/apk/release/app-armeabi-v7a-release.apk
+          if-no-files-found: error
+
+      - name: Upload the release APK for all ABIs
+        uses: actions/upload-artifact@v7
+        with:
+          name: fullscreen-camera-release-universal
           path: |
-            app/build/outputs/apk/release/*.apk
+            app/build/outputs/apk/release/app-universal-release.apk
             app/build/outputs/mapping/release/mapping.txt
           if-no-files-found: error
