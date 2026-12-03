@@ -193,6 +193,50 @@ jobs:
             exit 1
           fi
 
+      # Protobuf's lite runtime looks the fields of a message up by name when it writes or
+      # reads it. Without the keep rule in app/proguard-rules.pro R8 removes or renames them
+      # and MediaPipe fails while it loads its graph with "Field typeUrl_ for ... not found".
+      - name: Check the fields of Protobuf
+        run: |
+          set -o pipefail
+          build_tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)
+          dir="$RUNNER_TEMP/release-dex"
+          dump="$RUNNER_TEMP/dexdump.txt"
+          rm -rf "$dir"
+          mkdir -p "$dir"
+          unzip -q -o app/build/outputs/apk/release/app-universal-release.apk 'classes*.dex' -d "$dir"
+          if ! ls "$dir"/classes*.dex > /dev/null 2>&1; then
+            echo "::error title=Protobuf fields check::No classes*.dex inside the release APK."
+            exit 1
+          fi
+          "$build_tools/dexdump" -d "$dir"/classes*.dex > "$dump"
+          if [ ! -s "$dump" ]; then
+            echo "::error title=Protobuf fields check::dexdump printed nothing for the release APK."
+            exit 1
+          fi
+
+          # The Any message of Protobuf has a field typeUrl_; it is the first field the
+          # runtime looks up when MediaPipe loads its graph.
+          if awk '
+            /^ *Class descriptor/ { in_proto = ($0 ~ /Lcom\/google\/protobuf\//); fields = 0 }
+            /^ *(Static|Instance) fields/ { fields = 1 }
+            /^ *(Direct|Virtual) methods/ { fields = 0 }
+            in_proto && fields && /name +: .typeUrl_./ { found = 1; exit }
+            END { exit !found }
+          ' "$dump"; then
+            echo "The fields of the Protobuf messages are intact in the release build."
+            echo "::notice title=Protobuf fields::The Any message of Protobuf still has its field typeUrl_ in the release dex."
+          else
+            names=$(awk '
+              /^ *Class descriptor/ { in_proto = ($0 ~ /Lcom\/google\/protobuf\//); fields = 0 }
+              /^ *(Static|Instance) fields/ { fields = 1 }
+              /^ *(Direct|Virtual) methods/ { fields = 0 }
+              in_proto && fields && /name +: / { print $3 }
+            ' "$dump" | sort -u | tr '\n' ' ' | cut -c1-400)
+            echo "::error title=Protobuf fields broken::No field typeUrl_ in the Protobuf classes of the release build; MediaPipe will fail to load its graph. Fields found: $names"
+            exit 1
+          fi
+
       - name: Upload the debug APK for arm64-v8a
         uses: actions/upload-artifact@v7
         with:

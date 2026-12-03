@@ -19,4 +19,13 @@
 -keep class com.google.common.flogger.** { *; }
 -keep interface com.google.common.flogger.** { *; }
 
+# MediaPipe configures its graph with Protobuf messages. The lite runtime of Protobuf finds
+# the fields of a message by name when it writes or reads it (MessageSchema), and R8 removes
+# or renames them in release builds. MediaPipe then fails while it loads its graph with
+# "Field typeUrl_ for com.google.protobuf.g not found". This is the rule that Protobuf
+# itself recommends for the lite runtime.
+-keepclassmembers class * extends com.google.protobuf.GeneratedMessageLite {
+  <fields>;
+}
+
 -keepattributes *Annotation*, Signature, InnerClasses, EnclosingMethod
