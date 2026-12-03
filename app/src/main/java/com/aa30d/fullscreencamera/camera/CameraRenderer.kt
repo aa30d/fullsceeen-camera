@@ -52,7 +52,11 @@ class CameraRenderer(
 
         private const val FRAGMENT_SHADER = """
             #extension GL_OES_EGL_image_external : require
+            #ifdef GL_FRAGMENT_PRECISION_HIGH
+            precision highp float;
+            #else
             precision mediump float;
+            #endif
             uniform samplerExternalOES uCamera;
             uniform sampler2D uMask;
             uniform sampler2D uImage;
@@ -158,6 +162,9 @@ class CameraRenderer(
     private var uprightHeight = 0
     private var mirror = false
     private var aspect: Aspect = Aspect.AUTO
+
+    /** Ratio of the connected display while the screen is mirrored to it; zero otherwise. */
+    private var mirroredRatio = 0f
     private var bgMode = 0
     private val colorA = floatArrayOf(0f, 0f, 0f)
     private val colorB = floatArrayOf(0f, 0f, 0f)
@@ -258,6 +265,15 @@ class CameraRenderer(
 
     fun setAspect(aspect: Aspect) {
         this.aspect = aspect
+    }
+
+    /**
+     * Ratio (width divided by height) of the display the screen is mirrored to. While it is
+     * larger than zero it replaces "follow the display" as the shape of the preview box, so
+     * that the mirrored picture fills the connected display.
+     */
+    fun setMirroredRatio(ratio: Float) {
+        mirroredRatio = ratio
     }
 
     fun setBackground(background: Background) {
@@ -426,18 +442,22 @@ class CameraRenderer(
         maskTexture = newTexture()
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, maskTexture)
         textureParams()
-        val full = ByteArray(MODEL_SIZE * MODEL_SIZE) { 0xFF.toByte() }
+        val full = ByteBuffer.allocateDirect(MODEL_SIZE * MODEL_SIZE)
+        for (i in 0 until MODEL_SIZE * MODEL_SIZE) full.put(0xFF.toByte())
+        full.clear()
         GLES20.glTexImage2D(
             GLES20.GL_TEXTURE_2D, 0, GLES20.GL_LUMINANCE, MODEL_SIZE, MODEL_SIZE, 0,
-            GLES20.GL_LUMINANCE, GLES20.GL_UNSIGNED_BYTE, ByteBuffer.wrap(full),
+            GLES20.GL_LUMINANCE, GLES20.GL_UNSIGNED_BYTE, full,
         )
 
         imageTexture = newTexture()
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, imageTexture)
         textureParams()
+        val black = ByteBuffer.allocateDirect(4).put(byteArrayOf(0, 0, 0, 0xFF.toByte()))
+        black.clear()
         GLES20.glTexImage2D(
             GLES20.GL_TEXTURE_2D, 0, GLES20.GL_RGBA, 1, 1, 0,
-            GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, ByteBuffer.wrap(byteArrayOf(0, 0, 0, 0xFF.toByte())),
+            GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, black,
         )
 
         fboTexture = newTexture()
@@ -557,7 +577,13 @@ class CameraRenderer(
      */
     private fun frameToNdc(viewWidth: Int, viewHeight: Int): FloatArray {
         val viewAspect = if (viewHeight > 0) viewWidth.toFloat() / viewHeight else 1f
-        val boxAspect = Aspect.boxAspect(aspect, viewWidth, viewHeight)
+        val boxAspect = when {
+            aspect != Aspect.AUTO -> Aspect.boxAspect(aspect, viewWidth, viewHeight)
+            mirroredRatio > 0f && viewWidth > 0 && viewHeight > 0 ->
+                // A landscape ratio turns with the display, exactly like the fixed ratios do.
+                if (mirroredRatio > 1f && viewHeight > viewWidth) 1f / mirroredRatio else mirroredRatio
+            else -> viewAspect
+        }
         var boxX = 1f
         var boxY = 1f
         if (viewAspect > boxAspect) boxX = boxAspect / viewAspect else boxY = viewAspect / boxAspect

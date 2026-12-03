@@ -58,7 +58,7 @@ object CameraEngine {
 
     private var appContext: Context? = null
     private var cameraManager: CameraManager? = null
-    private var generation = 0
+    @Volatile private var generation = 0
 
     private var camThread: HandlerThread? = null
     private var camHandler: Handler? = null
@@ -81,6 +81,7 @@ object CameraEngine {
     @Volatile private var desiredCameraId: String? = null
     @Volatile private var desiredQuality: Quality = Quality.FHD
     @Volatile private var aspect: Aspect = Aspect.AUTO
+    @Volatile private var mirroredRatio = 0f
     @Volatile private var background: Background = Background.None
     @Volatile private var currentState = State()
 
@@ -146,6 +147,7 @@ object CameraEngine {
             }
             for (output in outputs) newRenderer.addOutput(output.surface, output.width, output.height)
             newRenderer.setAspect(aspect)
+            newRenderer.setMirroredRatio(mirroredRatio)
             applyBackground()
         }
     }
@@ -217,6 +219,15 @@ object CameraEngine {
     fun setAspect(aspect: Aspect) {
         this.aspect = aspect
         glHandler?.post { renderer?.setAspect(aspect) }
+    }
+
+    /**
+     * Ratio (width divided by height) of the display the screen is mirrored to, or zero when
+     * nothing is mirrored. It only has an effect while the aspect is "follow the display".
+     */
+    fun setMirroredRatio(ratio: Float) {
+        mirroredRatio = ratio
+        glHandler?.post { renderer?.setMirroredRatio(ratio) }
     }
 
     fun setBackground(background: Background) {
@@ -524,6 +535,7 @@ object CameraEngine {
                 val current = renderer ?: return@post
                 current.recreate()
                 current.setAspect(aspect)
+                current.setMirroredRatio(mirroredRatio)
                 applyBackground()
             }
         }

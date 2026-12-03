@@ -134,36 +134,6 @@ jobs:
           text=${text//$'\n'/'%0A'}
           echo "::notice title=APK report::$text"
 
-          # What MediaPipe actually ships for its optional usage logging.
-          unzip -p app/build/outputs/apk/debug/app-universal-debug.apk 'classes*.dex' \
-            | strings -n 6 > "$RUNNER_TEMP/dex-strings.txt"
-          {
-            echo "mediapipe logging:"
-            grep -oE "Lcom/google/mediapipe/tasks/core/logging/[A-Za-z0-9_$]+;" "$RUNNER_TEMP/dex-strings.txt" | sort -u
-            for pkg in "com/google/android/datatransport" "com/google/firebase/encoders" "com/google/common" "com/google/protobuf" "com/google/flogger" "com/google/mediapipe"; do
-              echo "$pkg classes: $(grep -oE "L${pkg}/[A-Za-z0-9_$/]+;" "$RUNNER_TEMP/dex-strings.txt" | sort -u | wc -l)"
-            done
-          } | head -c 3000 > "$RUNNER_TEMP/logging.txt" || true
-          text=$(cat "$RUNNER_TEMP/logging.txt")
-          text=${text//'%'/'%25'}
-          text=${text//$'\r'/'%0D'}
-          text=${text//$'\n'/'%0A'}
-          echo "::notice title=MediaPipe logging classes::$text"
-
-          ./gradlew --no-daemon :app:dependencies --configuration releaseRuntimeClasspath \
-            > "$RUNNER_TEMP/dependencies.txt" 2>&1 || true
-          {
-            echo '## Release runtime dependencies'
-            echo '```'
-            cat "$RUNNER_TEMP/dependencies.txt"
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
-          text=$(head -c 8000 "$RUNNER_TEMP/dependencies.txt")
-          text=${text//'%'/'%25'}
-          text=${text//$'\r'/'%0D'}
-          text=${text//$'\n'/'%0A'}
-          echo "::notice title=Release runtime dependencies::$text"
-
           # The app must be installable and must not be able to record or read the user's files.
           [ "$unsigned" -eq 0 ]
           ! grep -qE "uses-permission: name='android.permission.(RECORD_AUDIO|WRITE_EXTERNAL_STORAGE|READ_EXTERNAL_STORAGE|READ_MEDIA_IMAGES|READ_MEDIA_VIDEO|READ_MEDIA_VISUAL_USER_SELECTED)'" "$report"

@@ -118,6 +118,7 @@ class MainActivity : Activity() {
     private lateinit var infoView: TextView
     private lateinit var controls: View
     private lateinit var permissionPanel: View
+    private lateinit var permissionMessage: TextView
     private lateinit var permissionButton: Button
     private lateinit var chipCamera: ChipView
     private lateinit var chipQuality: ChipView
@@ -137,6 +138,7 @@ class MainActivity : Activity() {
     private var dialogOpen = false
     private var consumeTouch = false
     private var hadExternalDisplay = false
+    private var mirroredRatio = 0f
     private var currentPopup: PopupWindow? = null
 
     private val hideRunnable = Runnable {
@@ -147,6 +149,14 @@ class MainActivity : Activity() {
         override fun onEngineState(state: CameraEngine.State) {
             engineState = state
             state.cameraId?.let { prefs.edit().putString(KEY_CAMERA, it).apply() }
+            if (state.running) {
+                started = true
+                if (hasCameraPermission()) permissionPanel.visibility = View.GONE
+            } else {
+                // The service was stopped, for example from the notification.
+                started = false
+                if (hasCameraPermission()) showStartPanel()
+            }
             refreshChips()
         }
 
@@ -188,6 +198,7 @@ class MainActivity : Activity() {
         infoView = findViewById(R.id.info)
         controls = findViewById(R.id.controls)
         permissionPanel = findViewById(R.id.permission_panel)
+        permissionMessage = findViewById(R.id.permission_message)
         permissionButton = findViewById(R.id.permission_button)
         chipCamera = findViewById(R.id.chip_camera)
         chipQuality = findViewById(R.id.chip_quality)
@@ -209,6 +220,9 @@ class MainActivity : Activity() {
 
         previewView.holder.addCallback(surfaceCallback)
         previewView.setOnClickListener { setUiVisible(false) }
+        previewView.addOnLayoutChangeListener { _, l, t, r, b, ol, ot, or, ob ->
+            if (l != ol || t != ot || r != or || b != ob) updatePipParams()
+        }
 
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -312,7 +326,7 @@ class MainActivity : Activity() {
         }
     }
 
-    @Suppress("DEPRECATION")
+    @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
     override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode)
         setUiVisible(!isInPictureInPictureMode)
@@ -329,6 +343,11 @@ class MainActivity : Activity() {
     }
 
     private fun onPermissionButton() {
+        if (hasCameraPermission()) {
+            // The camera was stopped, for example from the notification: start it again.
+            startCamera()
+            return
+        }
         val permanentlyDenied = prefs.getBoolean(KEY_PERMISSION_ASKED, false) &&
             !shouldShowRequestPermissionRationale(Manifest.permission.CAMERA)
         if (permanentlyDenied) {
@@ -346,7 +365,14 @@ class MainActivity : Activity() {
     private fun showPermissionPanel() {
         val permanentlyDenied = prefs.getBoolean(KEY_PERMISSION_ASKED, false) &&
             !shouldShowRequestPermissionRationale(Manifest.permission.CAMERA)
+        permissionMessage.setText(R.string.permission_required)
         permissionButton.setText(if (permanentlyDenied) R.string.open_settings else R.string.grant)
+        permissionPanel.visibility = View.VISIBLE
+    }
+
+    private fun showStartPanel() {
+        permissionMessage.setText(R.string.camera_stopped)
+        permissionButton.setText(R.string.start_camera)
         permissionPanel.visibility = View.VISIBLE
     }
 
@@ -368,6 +394,14 @@ class MainActivity : Activity() {
             notificationAsked = true
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQ_NOTIFICATION)
         }
+        // The service can refuse to start, for example when the system does not allow a
+        // camera service right now. In that case offer a button to try again.
+        uiHandler.postDelayed({
+            if (started && !CameraEngine.state().running) {
+                started = false
+                showStartPanel()
+            }
+        }, 2500)
     }
 
     // ---- Settings ----
@@ -665,11 +699,35 @@ class MainActivity : Activity() {
         root.requestApplyInsets()
     }
 
-    /** Hides the controls as soon as a second display is connected. */
+    /**
+     * Hides the controls as soon as a second display is connected and tells the engine the
+     * shape of a display this screen is mirrored to.
+     */
+    @Suppress("DEPRECATION")
     private fun updateDisplays() {
-        val external = displayManager.displays.any { it.displayId != Display.DEFAULT_DISPLAY }
+        val displays = displayManager.displays
+        val external = displays.any { it.displayId != Display.DEFAULT_DISPLAY }
         if (external && !hadExternalDisplay) setUiVisible(false)
         hadExternalDisplay = external
+
+        // A connected display that is not meant for presentations shows a copy of this
+        // screen. Giving the preview the shape of that display makes the copy fill it.
+        val presentationIds = displayManager
+            .getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION)
+            .map { it.displayId }
+        val mirrored = displays.firstOrNull {
+            it.displayId != Display.DEFAULT_DISPLAY && it.displayId !in presentationIds
+        }
+        val ratio = mirrored?.let { display ->
+            val mode = display.mode
+            val width = if (mode.physicalWidth > 0) mode.physicalWidth else display.width
+            val height = if (mode.physicalHeight > 0) mode.physicalHeight else display.height
+            if (width > 0 && height > 0) width.toFloat() / height else 0f
+        } ?: 0f
+        if (ratio != mirroredRatio) {
+            mirroredRatio = ratio
+            CameraEngine.setMirroredRatio(ratio)
+        }
     }
 
     // ---- Visibility of the controls ----

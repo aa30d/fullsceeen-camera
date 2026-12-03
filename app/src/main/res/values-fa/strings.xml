@@ -48,6 +48,8 @@
     <string name="permission_required">برای نمایش پیش‌نمایش، مجوز دوربین لازم است.</string>
     <string name="grant">اعطای مجوز</string>
     <string name="open_settings">تنظیمات</string>
+    <string name="start_camera">شروع دوربین</string>
+    <string name="camera_stopped">دوربین متوقف است.</string>
 
     <string name="camera_error">خطای دوربین (%1$d)</string>
     <string name="camera_error_generic">خطای دوربین</string>
