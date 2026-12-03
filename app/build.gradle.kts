@@ -19,6 +19,12 @@ android {
         targetSdk = 35
         versionCode = 1
         versionName = "1.0"
+
+        ndk {
+            // The MediaPipe native library is the bulk of the APK, so it is only packaged
+            // for ARM. This also keeps the universal APK free of the x86 variants.
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+        }
     }
 
     signingConfigs {

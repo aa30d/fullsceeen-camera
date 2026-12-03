@@ -134,6 +134,20 @@ jobs:
           text=${text//$'\n'/'%0A'}
           echo "::notice title=APK report::$text"
 
+          ./gradlew --no-daemon -q :app:dependencies --configuration releaseRuntimeClasspath \
+            > "$RUNNER_TEMP/dependencies.txt" 2>&1 || true
+          {
+            echo '## Release runtime dependencies'
+            echo '```'
+            cat "$RUNNER_TEMP/dependencies.txt"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          text=$(head -c 8000 "$RUNNER_TEMP/dependencies.txt")
+          text=${text//'%'/'%25'}
+          text=${text//$'\r'/'%0D'}
+          text=${text//$'\n'/'%0A'}
+          echo "::notice title=Release runtime dependencies::$text"
+
           # The app must be installable and must not be able to record or read the user's files.
           [ "$unsigned" -eq 0 ]
           ! grep -qE "uses-permission: name='android.permission.(RECORD_AUDIO|WRITE_EXTERNAL_STORAGE|READ_EXTERNAL_STORAGE|READ_MEDIA_IMAGES|READ_MEDIA_VIDEO|READ_MEDIA_VISUAL_USER_SELECTED)'" "$report"
