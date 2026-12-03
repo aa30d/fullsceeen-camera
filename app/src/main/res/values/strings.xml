@@ -42,6 +42,20 @@
     <string name="popup_on">On</string>
     <string name="popup_off">Off</string>
 
+    <string name="rotate">Rotate picture</string>
+    <string name="rotation_toast">Picture rotation: %1$d°</string>
+
+    <string name="lock">Lock</string>
+    <string name="lock_on">Lock mode is on. Hold the screen for 5 seconds to unlock.</string>
+    <string name="lock_hold">Keep holding to unlock</string>
+    <string name="lock_set_password">Choose a password for the lock</string>
+    <string name="lock_enter_password">Enter the password to unlock</string>
+    <string name="password">Password</string>
+    <string name="password_repeat">Repeat the password</string>
+    <string name="lock_password_empty">Choose a password first.</string>
+    <string name="lock_password_mismatch">The passwords do not match.</string>
+    <string name="lock_wrong_password">Wrong password.</string>
+
     <string name="ok">OK</string>
     <string name="cancel">Cancel</string>
 

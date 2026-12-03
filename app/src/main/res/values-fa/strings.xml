@@ -42,6 +42,20 @@
     <string name="popup_on">روشن</string>
     <string name="popup_off">خاموش</string>
 
+    <string name="rotate">چرخش تصویر</string>
+    <string name="rotation_toast">چرخش تصویر: %1$d درجه</string>
+
+    <string name="lock">قفل</string>
+    <string name="lock_on">حالت قفل روشن شد. برای باز کردن، صفحه را ۵ ثانیه نگه دارید.</string>
+    <string name="lock_hold">برای باز کردن قفل نگه دارید</string>
+    <string name="lock_set_password">یک رمز برای قفل انتخاب کنید</string>
+    <string name="lock_enter_password">برای باز کردن قفل رمز را وارد کنید</string>
+    <string name="password">رمز</string>
+    <string name="password_repeat">تکرار رمز</string>
+    <string name="lock_password_empty">اول یک رمز انتخاب کنید.</string>
+    <string name="lock_password_mismatch">رمزها یکسان نیستند.</string>
+    <string name="lock_wrong_password">رمز اشتباه است.</string>
+
     <string name="ok">تأیید</string>
     <string name="cancel">لغو</string>
 

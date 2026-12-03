@@ -50,7 +50,7 @@ object CameraEngine {
         fun onEngineMessage(message: Message)
     }
 
-    private class OutputSpec(val surface: Surface, val width: Int, val height: Int)
+    private class OutputSpec(val surface: Surface, val width: Int, val height: Int, val rotation: Int)
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val listeners = CopyOnWriteArrayList<Listener>()
@@ -70,6 +70,8 @@ object CameraEngine {
     // Camera thread only.
     private var cameraDevice: CameraDevice? = null
     private var captureSession: CameraCaptureSession? = null
+    private var previewRequest: CaptureRequest? = null
+    private var previewPaused = false
     private var cameraSurface: Surface? = null
     private var cameraInfo: CameraInfo? = null
     private var cameras: List<CameraInfo> = emptyList()
@@ -82,6 +84,7 @@ object CameraEngine {
     @Volatile private var desiredQuality: Quality = Quality.FHD
     @Volatile private var aspect: Aspect = Aspect.AUTO
     @Volatile private var mirroredRatio = 0f
+    @Volatile private var rotationOffset = 0
     @Volatile private var background: Background = Background.None
     @Volatile private var currentState = State()
 
@@ -145,9 +148,12 @@ object CameraEngine {
                 sendMessage(Message(R.string.camera_error_generic))
                 return@post
             }
-            for (output in outputs) newRenderer.addOutput(output.surface, output.width, output.height)
+            for (output in outputs) {
+                newRenderer.addOutput(output.surface, output.width, output.height, output.rotation)
+            }
             newRenderer.setAspect(aspect)
             newRenderer.setMirroredRatio(mirroredRatio)
+            newRenderer.setRotationOffset(rotationOffset)
             applyBackground()
         }
     }
@@ -192,15 +198,22 @@ object CameraEngine {
         }
     }
 
-    fun addOutput(surface: Surface, width: Int, height: Int) {
+    /**
+     * Adds an output or updates its size. [rotation] is the clockwise turn of the picture on
+     * that output, in degrees (0, 90, 180 or 270). The frame comes out of the camera upright
+     * in the natural orientation of the phone, so the caller turns it with the display.
+     */
+    fun addOutput(surface: Surface, width: Int, height: Int, rotation: Int) {
         outputs.removeIf { it.surface === surface }
-        outputs.add(OutputSpec(surface, width, height))
-        glHandler?.post { renderer?.addOutput(surface, width, height) }
+        outputs.add(OutputSpec(surface, width, height, rotation))
+        glHandler?.post { renderer?.addOutput(surface, width, height, rotation) }
+        camHandler?.post { updatePreviewRunning() }
     }
 
     fun removeOutput(surface: Surface) {
         outputs.removeIf { it.surface === surface }
         glHandler?.post { renderer?.removeOutput(surface) }
+        camHandler?.post { updatePreviewRunning() }
     }
 
     fun setCamera(id: String?) {
@@ -228,6 +241,16 @@ object CameraEngine {
     fun setMirroredRatio(ratio: Float) {
         mirroredRatio = ratio
         glHandler?.post { renderer?.setMirroredRatio(ratio) }
+    }
+
+    /**
+     * Turns the picture clockwise by [degrees] (0, 90, 180 or 270) on every output. This
+     * corrects a camera that is mounted upside down or fixes a device whose camera reports
+     * the wrong orientation.
+     */
+    fun setRotation(degrees: Int) {
+        rotationOffset = ((degrees % 360) + 360) % 360
+        glHandler?.post { renderer?.setRotationOffset(rotationOffset) }
     }
 
     fun setBackground(background: Background) {
@@ -331,6 +354,36 @@ object CameraEngine {
         }
         captureSession?.close()
         captureSession = null
+        previewRequest = null
+        previewPaused = false
+    }
+
+    /**
+     * Streams frames only while something is visible. Without an output the repeating request
+     * is stopped, which keeps the camera open and ready but costs no processor time.
+     */
+    private fun updatePreviewRunning() {
+        val session = captureSession ?: return
+        if (outputs.isEmpty()) {
+            if (!previewPaused) {
+                try {
+                    session.stopRepeating()
+                } catch (e: CameraAccessException) {
+                    Log.w(TAG, "Unable to pause the preview", e)
+                }
+                previewPaused = true
+            }
+        } else if (previewPaused) {
+            val request = previewRequest ?: return
+            try {
+                session.setRepeatingRequest(request, null, camHandler)
+                previewPaused = false
+            } catch (e: CameraAccessException) {
+                Log.w(TAG, "Unable to resume the preview", e)
+            } catch (e: IllegalStateException) {
+                Log.w(TAG, "Unable to resume the preview", e)
+            }
+        }
     }
 
     private fun startPreview() {
@@ -372,19 +425,24 @@ object CameraEngine {
                         }
                         captureSession = session
                         try {
-                            val request = device.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW)
-                            request.addTarget(surface)
+                            val builder = device.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW)
+                            builder.addTarget(surface)
                             if (info.afModes.contains(CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_VIDEO)) {
-                                request.set(
+                                builder.set(
                                     CaptureRequest.CONTROL_AF_MODE,
                                     CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_VIDEO,
                                 )
                             }
                             // The fastest frame rate the camera offers keeps the delay low.
                             bestFpsRange(info.fpsRanges)?.let {
-                                request.set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, it)
+                                builder.set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, it)
                             }
-                            session.setRepeatingRequest(request.build(), null, camHandler)
+                            val request = builder.build()
+                            previewRequest = request
+                            previewPaused = outputs.isEmpty()
+                            if (!previewPaused) {
+                                session.setRepeatingRequest(request, null, camHandler)
+                            }
                         } catch (e: CameraAccessException) {
                             Log.w(TAG, "Unable to start the preview", e)
                             sendMessage(Message(R.string.camera_error, e.reason))
@@ -536,6 +594,7 @@ object CameraEngine {
                 current.recreate()
                 current.setAspect(aspect)
                 current.setMirroredRatio(mirroredRatio)
+                current.setRotationOffset(rotationOffset)
                 applyBackground()
             }
         }

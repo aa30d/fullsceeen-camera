@@ -16,6 +16,7 @@ import android.os.Looper
 import android.util.Log
 import android.view.Display
 import com.aa30d.fullscreencamera.camera.CameraEngine
+import com.aa30d.fullscreencamera.util.Lock
 
 /**
  * Keeps the camera running while the screen is off, the app is in the background or the
@@ -31,6 +32,7 @@ class CameraService : Service() {
 
     private lateinit var displayManager: DisplayManager
     private var presentation: ExternalDisplayPresentation? = null
+    private var hadExternalDisplay = false
 
     private val displayListener = object : DisplayManager.DisplayListener {
         override fun onDisplayAdded(displayId: Int) = updatePresentation()
@@ -149,5 +151,14 @@ class CameraService : Service() {
             }
             presentation?.show()
         }
+        // The picture on the display follows the rotation of the phone.
+        presentation?.updateOutput()
+
+        val external = displayManager.displays.any { it.displayId != Display.DEFAULT_DISPLAY }
+        // The lock mode ends as soon as the last connected display is unplugged. The screen
+        // itself leaves the pinned state when it is running; without it there is nothing
+        // pinned. A lock that was turned on without any display stays until its password.
+        if (!external && hadExternalDisplay && Lock.isOn(this)) Lock.setOn(this, false)
+        hadExternalDisplay = external
     }
 }

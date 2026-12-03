@@ -17,8 +17,10 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.provider.MediaStore
 import android.provider.Settings
+import android.text.InputType
 import android.util.Log
 import android.util.Rational
 import android.view.Display
@@ -34,11 +36,14 @@ import android.view.WindowInsetsController
 import android.view.WindowManager
 import android.widget.BaseAdapter
 import android.widget.Button
+import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.GridLayout
+import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.ListView
 import android.widget.PopupWindow
+import android.widget.ProgressBar
 import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
@@ -49,6 +54,7 @@ import com.aa30d.fullscreencamera.camera.CameraInfo
 import com.aa30d.fullscreencamera.camera.Quality
 import com.aa30d.fullscreencamera.ui.ChipView
 import com.aa30d.fullscreencamera.util.ImageStore
+import com.aa30d.fullscreencamera.util.Lock
 
 /**
  * The only screen of the app: the camera fills the window and a small row of controls sits
@@ -59,7 +65,6 @@ class MainActivity : Activity() {
 
     private companion object {
         const val TAG = "MainActivity"
-        const val PREFS = "settings"
         const val KEY_CAMERA = "camera_id"
         const val KEY_QUALITY = "quality"
         const val KEY_ASPECT = "aspect"
@@ -68,11 +73,14 @@ class MainActivity : Activity() {
         const val KEY_BG_GRADIENT = "bg_gradient"
         const val KEY_BG_IMAGE = "bg_image"
         const val KEY_PIP = "pip"
+        const val KEY_ROTATION = "rotation"
         const val KEY_PERMISSION_ASKED = "camera_permission_asked"
         const val REQ_PERMISSIONS = 1
         const val REQ_NOTIFICATION = 2
         const val REQ_PICK_IMAGE = 3
         const val HIDE_DELAY_MS = 5000L
+        const val HOLD_MS = 5000L
+        const val HOLD_FEEDBACK_MS = 300L
 
         val DEFAULT_COLOR = 0xFF1E88E5.toInt()
         val PERSIAN_DIGITS = charArrayOf('۰', '۱', '۲', '۳', '۴', '۵', '۶', '۷', '۸', '۹')
@@ -125,12 +133,18 @@ class MainActivity : Activity() {
     private lateinit var chipAspect: ChipView
     private lateinit var chipBackground: ChipView
     private lateinit var chipPopup: ChipView
+    private lateinit var topActions: View
+    private lateinit var rotateButton: ImageButton
+    private lateinit var lockButton: ImageButton
+    private lateinit var holdPanel: View
+    private lateinit var holdProgress: ProgressBar
 
     private val uiHandler = Handler(Looper.getMainLooper())
     private var engineState = CameraEngine.state()
     private var aspect = Aspect.AUTO
     private var backgroundMode = BgMode.OFF
     private var pipEnabled = false
+    private var rotationOffset = 0
     private var started = false
     private var notificationAsked = false
     private var uiVisible = true
@@ -140,9 +154,28 @@ class MainActivity : Activity() {
     private var hadExternalDisplay = false
     private var mirroredRatio = 0f
     private var currentPopup: PopupWindow? = null
+    private var previewWidth = 0
+    private var previewHeight = 0
+    private var previewRotation = -1
+    private var locked = false
+    private var holdStart = 0L
 
     private val hideRunnable = Runnable {
         if (uiVisible && !popupOpen && !dialogOpen) setUiVisible(false)
+    }
+
+    private val unlockRunnable = Runnable {
+        holdPanel.visibility = View.GONE
+        showUnlockDialog()
+    }
+
+    private val holdTick = object : Runnable {
+        override fun run() {
+            val progress = ((SystemClock.uptimeMillis() - holdStart) * 100 / HOLD_MS).toInt()
+            holdPanel.visibility = View.VISIBLE
+            holdProgress.progress = progress.coerceIn(0, 100)
+            if (progress < 100) uiHandler.postDelayed(this, 50)
+        }
     }
 
     private val engineListener = object : CameraEngine.Listener {
@@ -170,11 +203,11 @@ class MainActivity : Activity() {
     private val surfaceCallback = object : SurfaceHolder.Callback {
         override fun surfaceCreated(holder: SurfaceHolder) {
             val frame = holder.surfaceFrame
-            CameraEngine.addOutput(holder.surface, frame.width(), frame.height())
+            updatePreviewOutput(holder, frame.width(), frame.height())
         }
 
         override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
-            CameraEngine.addOutput(holder.surface, width, height)
+            updatePreviewOutput(holder, width, height)
         }
 
         override fun surfaceDestroyed(holder: SurfaceHolder) {
@@ -191,7 +224,7 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
-        prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
+        prefs = getSharedPreferences(Lock.PREFS, MODE_PRIVATE)
 
         root = findViewById(R.id.root)
         previewView = findViewById(R.id.preview)
@@ -205,6 +238,11 @@ class MainActivity : Activity() {
         chipAspect = findViewById(R.id.chip_aspect)
         chipBackground = findViewById(R.id.chip_background)
         chipPopup = findViewById(R.id.chip_popup)
+        topActions = findViewById(R.id.top_actions)
+        rotateButton = findViewById(R.id.rotate_button)
+        lockButton = findViewById(R.id.lock_button)
+        holdPanel = findViewById(R.id.hold_panel)
+        holdProgress = findViewById(R.id.hold_progress)
 
         chipCamera.caption = getString(R.string.camera)
         chipQuality.caption = getString(R.string.quality)
@@ -216,6 +254,8 @@ class MainActivity : Activity() {
         chipAspect.setOnClickListener { showAspectOptions() }
         chipBackground.setOnClickListener { showBackgroundOptions() }
         chipPopup.setOnClickListener { togglePip() }
+        rotateButton.setOnClickListener { onRotateButton() }
+        lockButton.setOnClickListener { onLockButton() }
         permissionButton.setOnClickListener { onPermissionButton() }
 
         previewView.holder.addCallback(surfaceCallback)
@@ -235,6 +275,7 @@ class MainActivity : Activity() {
 
         displayManager = getSystemService(DisplayManager::class.java)
         displayManager.registerDisplayListener(displayListener, Handler(Looper.getMainLooper()))
+        locked = Lock.isOn(this)
         updateDisplays()
 
         CameraEngine.addListener(engineListener)
@@ -250,7 +291,16 @@ class MainActivity : Activity() {
         super.onResume()
         applyImmersive()
         if (!started && hasCameraPermission()) startCamera()
-        if (!isInPictureInPictureMode) setUiVisible(true)
+        if (Lock.isOn(this) != locked) {
+            // The service ended the lock, or it was turned on while the screen was away.
+            if (locked) unlock() else locked = true
+        }
+        if (locked) {
+            setUiVisible(false)
+            pinApp(true)
+        } else if (!isInPictureInPictureMode) {
+            setUiVisible(true)
+        }
         updatePipParams()
     }
 
@@ -295,6 +345,14 @@ class MainActivity : Activity() {
     }
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (locked) {
+            // Nothing reacts to touch while the lock is on, except holding the screen down.
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> startHold()
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> cancelHold()
+            }
+            return true
+        }
         when (ev.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 if (!uiVisible) {
@@ -319,17 +377,24 @@ class MainActivity : Activity() {
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
         // Android 12 and newer enter picture-in-picture by themselves when it is enabled.
-        if (pipEnabled && started && !isInPictureInPictureMode &&
+        if (pipEnabled && started && !locked && !isInPictureInPictureMode &&
             Build.VERSION.SDK_INT in Build.VERSION_CODES.O until Build.VERSION_CODES.S
         ) {
             enterPip()
         }
     }
 
+    @Deprecated("Deprecated in Java")
+    @Suppress("DEPRECATION")
+    override fun onBackPressed() {
+        // The lock mode stays until the password is entered or the display is unplugged.
+        if (!locked) super.onBackPressed()
+    }
+
     @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
     override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode)
-        setUiVisible(!isInPictureInPictureMode)
+        setUiVisible(!isInPictureInPictureMode && !locked)
     }
 
     // ---- Camera and permissions ----
@@ -410,9 +475,11 @@ class MainActivity : Activity() {
         aspect = Aspect.fromKey(prefs.getString(KEY_ASPECT, null))
         backgroundMode = BgMode.fromKey(prefs.getString(KEY_BG_MODE, null))
         pipEnabled = prefs.getBoolean(KEY_PIP, false)
+        rotationOffset = ((prefs.getInt(KEY_ROTATION, 0) % 360) + 360) % 360
         CameraEngine.setCamera(prefs.getString(KEY_CAMERA, null))
         CameraEngine.setQuality(Quality.fromKey(prefs.getString(KEY_QUALITY, null)))
         CameraEngine.setAspect(aspect)
+        CameraEngine.setRotation(rotationOffset)
         applyBackgroundToEngine()
     }
 
@@ -603,6 +670,126 @@ class MainActivity : Activity() {
         if (pipEnabled) enterPip()
     }
 
+    /** Turns the picture a quarter clockwise; for a camera that reports a wrong orientation. */
+    private fun onRotateButton() {
+        rotationOffset = (rotationOffset + 90) % 360
+        prefs.edit().putInt(KEY_ROTATION, rotationOffset).apply()
+        CameraEngine.setRotation(rotationOffset)
+        toast(localize(getString(R.string.rotation_toast, rotationOffset)))
+    }
+
+    // ---- Lock mode ----
+
+    private fun onLockButton() {
+        if (Lock.hasPassword(this)) lock() else showSetPasswordDialog()
+    }
+
+    /** Hides the controls and pins the app, so that only the unlock gesture is left. */
+    private fun lock() {
+        locked = true
+        Lock.setOn(this, true)
+        dismissPopup()
+        setUiVisible(false)
+        pinApp(true)
+        toast(R.string.lock_on)
+    }
+
+    private fun unlock() {
+        if (!locked) return
+        locked = false
+        Lock.setOn(this, false)
+        cancelHold()
+        pinApp(false)
+        setUiVisible(true)
+    }
+
+    private fun pinApp(pin: Boolean) {
+        try {
+            if (pin) startLockTask() else stopLockTask()
+        } catch (e: IllegalStateException) {
+            Log.w(TAG, "Unable to change the lock task mode", e)
+        }
+    }
+
+    private fun startHold() {
+        holdStart = SystemClock.uptimeMillis()
+        uiHandler.removeCallbacks(unlockRunnable)
+        uiHandler.removeCallbacks(holdTick)
+        uiHandler.postDelayed(unlockRunnable, HOLD_MS)
+        uiHandler.postDelayed(holdTick, HOLD_FEEDBACK_MS)
+    }
+
+    private fun cancelHold() {
+        uiHandler.removeCallbacks(unlockRunnable)
+        uiHandler.removeCallbacks(holdTick)
+        holdPanel.visibility = View.GONE
+    }
+
+    private fun passwordInput(hintRes: Int): EditText = EditText(this).apply {
+        inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+        hint = getString(hintRes)
+        isSingleLine = true
+    }
+
+    private fun dialogContainer(vararg views: View): LinearLayout = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        val side = dp(20)
+        setPadding(side, dp(4), side, 0)
+        for (view in views) {
+            addView(
+                view,
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                ),
+            )
+        }
+    }
+
+    private fun showSetPasswordDialog() {
+        val first = passwordInput(R.string.password)
+        val second = passwordInput(R.string.password_repeat)
+        val dialog = AlertDialog.Builder(this)
+            .setTitle(R.string.lock_set_password)
+            .setView(dialogContainer(first, second))
+            .setPositiveButton(R.string.ok, null)
+            .setNegativeButton(R.string.cancel, null)
+            .create()
+        showDialog(dialog)
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            val password = first.text.toString()
+            when {
+                password.isEmpty() -> toast(R.string.lock_password_empty)
+                password != second.text.toString() -> toast(R.string.lock_password_mismatch)
+                else -> {
+                    Lock.setPassword(this, password)
+                    dialog.dismiss()
+                    lock()
+                }
+            }
+        }
+    }
+
+    private fun showUnlockDialog() {
+        val input = passwordInput(R.string.password)
+        val dialog = AlertDialog.Builder(this)
+            .setTitle(R.string.lock_enter_password)
+            .setView(dialogContainer(input))
+            .setPositiveButton(R.string.ok, null)
+            .setNegativeButton(R.string.cancel, null)
+            .create()
+        showDialog(dialog)
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            if (Lock.check(this, input.text.toString())) {
+                dialog.dismiss()
+                unlock()
+            } else {
+                input.setText("")
+                toast(R.string.lock_wrong_password)
+            }
+        }
+    }
+
     // ---- Pop-up window (picture in picture) ----
 
     private fun pipParams(): PictureInPictureParams {
@@ -612,7 +799,7 @@ class MainActivity : Activity() {
         val builder = PictureInPictureParams.Builder()
             .setAspectRatio(Rational((ratio * 1000).toInt(), 1000))
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            builder.setAutoEnterEnabled(pipEnabled)
+            builder.setAutoEnterEnabled(pipEnabled && !locked)
         }
         return builder.build()
     }
@@ -694,21 +881,37 @@ class MainActivity : Activity() {
             params.leftMargin = left + dp(12)
             params.topMargin = top + dp(12)
             infoView.layoutParams = params
+            val actionParams = topActions.layoutParams as FrameLayout.LayoutParams
+            actionParams.leftMargin = dp(8)
+            actionParams.topMargin = top + dp(8)
+            actionParams.rightMargin = right + dp(8)
+            topActions.layoutParams = actionParams
             insets
         }
         root.requestApplyInsets()
     }
 
     /**
-     * Hides the controls as soon as a second display is connected and tells the engine the
-     * shape of a display this screen is mirrored to.
+     * Hides the controls as soon as a second display is connected, ends the lock mode when
+     * the last one is unplugged and tells the engine the shape of a display this screen is
+     * mirrored to.
      */
     @Suppress("DEPRECATION")
     private fun updateDisplays() {
         val displays = displayManager.displays
         val external = displays.any { it.displayId != Display.DEFAULT_DISPLAY }
-        if (external && !hadExternalDisplay) setUiVisible(false)
+        if (external && !hadExternalDisplay && !locked) setUiVisible(false)
+        // Unplugging the last display ends the lock mode; a lock turned on without any
+        // display stays until the password is entered.
+        if (!external && hadExternalDisplay && locked) unlock()
         hadExternalDisplay = external
+
+        // The picture turns with the screen of the phone.
+        if (previewRotation != -1 && pictureRotation() != previewRotation &&
+            previewView.holder.surface.isValid
+        ) {
+            updatePreviewOutput(previewView.holder, previewWidth, previewHeight)
+        }
 
         // A connected display that is not meant for presentations shows a copy of this
         // screen. Giving the preview the shape of that display makes the copy fill it.
@@ -730,11 +933,27 @@ class MainActivity : Activity() {
         }
     }
 
+    /**
+     * Clockwise turn of the picture on the screen of the phone, in degrees. The picture
+     * follows the phone: it is turned against the rotation of the screen, which keeps it
+     * upright for the viewer however the phone is held.
+     */
+    private fun pictureRotation(): Int =
+        (360 - (displayManager.getDisplay(Display.DEFAULT_DISPLAY)?.rotation ?: 0) * 90) % 360
+
+    private fun updatePreviewOutput(holder: SurfaceHolder, width: Int, height: Int) {
+        previewWidth = width
+        previewHeight = height
+        previewRotation = pictureRotation()
+        CameraEngine.addOutput(holder.surface, width, height, previewRotation)
+    }
+
     // ---- Visibility of the controls ----
 
     private fun setUiVisible(visible: Boolean) {
         uiVisible = visible
         controls.visibility = if (visible) View.VISIBLE else View.GONE
+        topActions.visibility = if (visible) View.VISIBLE else View.GONE
         infoView.visibility = if (visible && engineState.previewSize != null) View.VISIBLE else View.GONE
         if (visible) {
             scheduleHide()
@@ -777,13 +996,16 @@ class MainActivity : Activity() {
                 dismissPopup()
             }
         }
-        list.measure(
-            View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
-            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
-        )
         val location = IntArray(2)
         controls.getLocationInWindow(location)
         val maxHeight = (location[1] - dp(16)).coerceAtLeast(dp(96))
+        // Measured without a limit a list reports the height of a single row. Measured with
+        // the space above the controls as the limit it reports the height of all of its rows,
+        // and it scrolls inside the pop-up when they still do not fit.
+        list.measure(
+            View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(maxHeight, View.MeasureSpec.AT_MOST),
+        )
         val height = minOf(list.measuredHeight, maxHeight)
 
         val popup = PopupWindow(list, width, height, true)
@@ -805,6 +1027,7 @@ class MainActivity : Activity() {
             dp(8),
             (location[1] - height - dp(8)).coerceAtLeast(dp(8)),
         )
+        if (selected >= 0) list.setSelection(selected + list.headerViewsCount)
     }
 
     private fun popupBackground(): Drawable = GradientDrawable().apply {
@@ -852,6 +1075,10 @@ class MainActivity : Activity() {
 
     private fun toast(resId: Int) {
         Toast.makeText(this, resId, Toast.LENGTH_SHORT).show()
+    }
+
+    private fun toast(text: String) {
+        Toast.makeText(this, text, Toast.LENGTH_SHORT).show()
     }
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density + 0.5f).toInt()

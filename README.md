@@ -10,10 +10,12 @@ something else is done on the phone.
 - **Full screen, view only.** The preview fills the window (including behind the camera
   cutout); the system bars are hidden. There is no shutter button and the app has no storage
   or microphone permission.
-- **Runs in the background like VLC.** A foreground service keeps the camera streaming when
+- **Runs in the background like VLC.** A foreground service keeps the camera running when
   the screen is turned off or the app is in the background, so the picture is there again
   instantly when the app comes back. A notification with a *Stop* button is shown while it
-  runs.
+  runs. The camera only streams frames while something is visible (the screen, the pop-up
+  window or a connected display); in between it stays open but idle, which costs no
+  processor time.
 - **Pop-up window.** The *Pop-up* control switches to picture-in-picture, so the camera stays
   visible in a small floating window over other apps. When it is switched on, leaving the app
   also shrinks it automatically.
@@ -21,6 +23,14 @@ something else is done on the phone.
   display that supports presentations (HDMI, USB-C, Miracast) the picture is drawn at the
   native resolution of that display; on plain screen mirroring the mirrored phone screen is
   shown.
+- **The picture follows the phone.** It is turned with the screen of the phone, so it stays
+  upright however the phone is held and goes landscape on the connected display as soon as
+  the phone is in landscape. The rotate button in the top corner turns the picture a quarter
+  clockwise, for a camera that reports a wrong orientation.
+- **Lock mode.** The lock button in the top corner hides the controls and pins the app, so
+  that nothing reacts to touch any more. It ends when the connected display is unplugged, or
+  by holding the screen for five seconds and entering the password that was chosen when the
+  lock was first switched on.
 - **Aspect ratio.** *Auto* follows the display. The fixed ratios (16:9, 4:3, 1:1, 21:9, 9:16)
   put the picture into a box with that shape, which is useful when the connected display has
   a different shape than the phone.
@@ -44,8 +54,12 @@ The workflow produces both build types and uploads them as artifacts:
 
 | Artifact | Content |
 | --- | --- |
-| `fullscreen-camera-debug` | `app-arm64-v8a-debug.apk`, `app-armeabi-v7a-debug.apk`, `app-universal-debug.apk` |
-| `fullscreen-camera-release` | the same three APKs for release, plus `mapping.txt` |
+| `fullscreen-camera-debug-arm64-v8a` | `app-arm64-v8a-debug.apk` |
+| `fullscreen-camera-debug-armeabi-v7a` | `app-armeabi-v7a-debug.apk` |
+| `fullscreen-camera-debug-universal` | `app-universal-debug.apk` |
+| `fullscreen-camera-release-arm64-v8a` | `app-arm64-v8a-release.apk` |
+| `fullscreen-camera-release-armeabi-v7a` | `app-armeabi-v7a-release.apk` |
+| `fullscreen-camera-release-universal` | `app-universal-release.apk`, plus `mapping.txt` |
 
 To download them: open the workflow run on GitHub and scroll to *Artifacts*.
 
@@ -88,7 +102,9 @@ app/src/main/java/com/aa30d/fullscreencamera/
 │   ├── Background.kt               colour, gradient or image background
 │   └── CameraInfo.kt               one camera of the device
 ├── ui/ChipView.kt                  one control of the bottom row
-└── util/ImageStore.kt              stores the picked gallery image privately
+└── util/
+    ├── ImageStore.kt               stores the picked gallery image privately
+    └── Lock.kt                     password and state of the lock mode
 ```
 
 The app deliberately uses only platform APIs (Camera2, OpenGL, `Activity`) plus MediaPipe,

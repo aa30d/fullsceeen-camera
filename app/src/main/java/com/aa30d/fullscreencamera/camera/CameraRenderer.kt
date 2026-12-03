@@ -83,22 +83,25 @@ class CameraRenderer(
                     gl_FragColor = vec4(fg, 1.0);
                     return;
                 }
+                // The quad counts upwards from the bottom of the frame, while the mask and
+                // the background image start at its top.
+                vec2 uv = vec2(vFrame.x, 1.0 - vFrame.y);
                 vec3 bg;
                 if (uBgMode == 1) {
                     bg = uColorA;
                 } else if (uBgMode == 2) {
-                    float t = clamp((vFrame.x + vFrame.y) * 0.5, 0.0, 1.0);
+                    float t = clamp((uv.x + uv.y) * 0.5, 0.0, 1.0);
                     bg = mix(uColorA, uColorB, t);
                 } else {
-                    bg = texture2D(uImage, (vFrame - 0.5) * uImageScale + 0.5).rgb;
+                    bg = texture2D(uImage, (uv - 0.5) * uImageScale + 0.5).rgb;
                 }
-                float person = smoothstep(0.35, 0.65, personMask(vFrame));
+                float person = smoothstep(0.35, 0.65, personMask(uv));
                 gl_FragColor = vec4(mix(bg, fg, person), 1.0);
             }
         """
     }
 
-    private class Output(val surface: Surface, var width: Int, var height: Int) {
+    private class Output(val surface: Surface, var width: Int, var height: Int, var rotation: Int) {
         var eglSurface: EGLSurface = EGL14.EGL_NO_SURFACE
     }
 
@@ -137,7 +140,11 @@ class CameraRenderer(
     private var cameraSurface: Surface? = null
     private val outputs = ArrayList<Output>()
 
-    /** Unit quad: (0,0) is the top left corner of the frame, (1,1) the bottom right one. */
+    /**
+     * Unit quad in the OpenGL convention: (0,0) is the bottom left corner of the frame and
+     * (1,1) its top right corner. The transform matrix of the camera texture turns it into
+     * the right pixels, so the frame is upright in the natural orientation of the device.
+     */
     private val quad: FloatBuffer = ByteBuffer.allocateDirect(4 * 2 * 4)
         .order(ByteOrder.nativeOrder())
         .asFloatBuffer()
@@ -153,7 +160,7 @@ class CameraRenderer(
      * Frame to model input. The frame is not mirrored and not flipped: the first row read back
      * with glReadPixels is the top row of the frame, which is what the segmenter expects.
      */
-    private val fboNdc = floatArrayOf(2f, 0f, 0f, 0f, 0f, 2f, 0f, 0f, 0f, 0f, 1f, 0f, -1f, -1f, 0f, 1f)
+    private val fboNdc = floatArrayOf(2f, 0f, 0f, 0f, 0f, -2f, 0f, 0f, 0f, 0f, 1f, 0f, -1f, 1f, 0f, 1f)
 
     private var frameValid = false
     private var frameWidth = 0
@@ -165,6 +172,9 @@ class CameraRenderer(
 
     /** Ratio of the connected display while the screen is mirrored to it; zero otherwise. */
     private var mirroredRatio = 0f
+
+    /** Extra clockwise rotation of the picture chosen by the user, in degrees. */
+    private var rotationOffset = 0
     private var bgMode = 0
     private val colorA = floatArrayOf(0f, 0f, 0f)
     private val colorB = floatArrayOf(0f, 0f, 0f)
@@ -228,14 +238,19 @@ class CameraRenderer(
         frameValid = false
     }
 
-    fun addOutput(surface: Surface, width: Int, height: Int) {
+    /**
+     * Adds an output or updates its size. [rotation] is the clockwise turn of the picture on
+     * that output, in degrees (0, 90, 180 or 270).
+     */
+    fun addOutput(surface: Surface, width: Int, height: Int, rotation: Int) {
         val existing = outputs.firstOrNull { it.surface === surface }
         if (existing != null) {
             existing.width = width
             existing.height = height
+            existing.rotation = rotation
             return
         }
-        val output = Output(surface, width, height)
+        val output = Output(surface, width, height, rotation)
         outputs.add(output)
         if (initialized) createEglSurface(output)
     }
@@ -274,6 +289,11 @@ class CameraRenderer(
      */
     fun setMirroredRatio(ratio: Float) {
         mirroredRatio = ratio
+    }
+
+    /** Turns the picture clockwise by [degrees] (0, 90, 180 or 270) on top of the display rotation. */
+    fun setRotationOffset(degrees: Int) {
+        rotationOffset = ((degrees % 360) + 360) % 360
     }
 
     fun setBackground(background: Background) {
@@ -350,7 +370,7 @@ class CameraRenderer(
             GLES20.glViewport(0, 0, width, height)
             GLES20.glClearColor(0f, 0f, 0f, 1f)
             GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
-            if (frameValid) drawQuad(frameToNdc(output.width, output.height), bgMode)
+            if (frameValid) drawQuad(frameToNdc(output), bgMode)
             if (!EGL14.eglSwapBuffers(eglDisplay, eglSurface)) {
                 val error = EGL14.eglGetError()
                 if (error == EGL14.EGL_CONTEXT_LOST) {
@@ -572,10 +592,13 @@ class CameraRenderer(
     // ---- Drawing ----
 
     /**
-     * Maps the frame to normalised device coordinates of an output of [viewWidth] x [viewHeight]:
-     * the frame is centred in a box with the chosen aspect ratio and scaled to cover that box.
+     * Maps the frame to normalised device coordinates of [output]: the frame is turned by
+     * the rotation of the output, centred in a box with the chosen aspect ratio and scaled
+     * to cover that box.
      */
-    private fun frameToNdc(viewWidth: Int, viewHeight: Int): FloatArray {
+    private fun frameToNdc(output: Output): FloatArray {
+        val viewWidth = output.width
+        val viewHeight = output.height
         val viewAspect = if (viewHeight > 0) viewWidth.toFloat() / viewHeight else 1f
         val boxAspect = when {
             aspect != Aspect.AUTO -> Aspect.boxAspect(aspect, viewWidth, viewHeight)
@@ -587,16 +610,57 @@ class CameraRenderer(
         var boxX = 1f
         var boxY = 1f
         if (viewAspect > boxAspect) boxX = boxAspect / viewAspect else boxY = viewAspect / boxAspect
-        val frameAspect = if (uprightHeight > 0) uprightWidth.toFloat() / uprightHeight else boxAspect
+
+        val rotation = (output.rotation + rotationOffset) % 360
+        val quarterTurn = rotation == 90 || rotation == 270
+        val frameWidth = if (quarterTurn) uprightHeight else uprightWidth
+        val frameHeight = if (quarterTurn) uprightWidth else uprightHeight
+        val frameAspect = if (frameHeight > 0) frameWidth.toFloat() / frameHeight else boxAspect
         var fillX = 1f
         var fillY = 1f
         if (frameAspect > boxAspect) fillY = boxAspect / frameAspect else fillX = frameAspect / boxAspect
-        val sx = 2f * boxX * fillX * (if (mirror) -1f else 1f)
-        val sy = -2f * boxY * fillY
-        ndc[0] = sx
-        ndc[5] = sy
-        ndc[12] = -0.5f * sx
-        ndc[13] = -0.5f * sy
+
+        // Half extents of the turned frame in the output, in normalised device coordinates.
+        val extentX = boxX * fillX
+        val extentY = boxY * fillY
+        // A front camera is mirrored across the vertical centre line of the frame itself.
+        val side = if (mirror) -1f else 1f
+        // Each case maps the right and the top of the frame onto the output. A clockwise
+        // turn moves the top of the frame to the right side of the output.
+        when (rotation) {
+            90 -> {
+                ndc[0] = 0f
+                ndc[1] = -2f * extentY * side
+                ndc[4] = 2f * extentX
+                ndc[5] = 0f
+                ndc[12] = -extentX
+                ndc[13] = extentY * side
+            }
+            180 -> {
+                ndc[0] = -2f * extentX * side
+                ndc[1] = 0f
+                ndc[4] = 0f
+                ndc[5] = -2f * extentY
+                ndc[12] = extentX * side
+                ndc[13] = extentY
+            }
+            270 -> {
+                ndc[0] = 0f
+                ndc[1] = 2f * extentY * side
+                ndc[4] = -2f * extentX
+                ndc[5] = 0f
+                ndc[12] = extentX
+                ndc[13] = -extentY * side
+            }
+            else -> {
+                ndc[0] = 2f * extentX * side
+                ndc[1] = 0f
+                ndc[4] = 0f
+                ndc[5] = 2f * extentY
+                ndc[12] = -extentX * side
+                ndc[13] = -extentY
+            }
+        }
         return ndc
     }
 
