@@ -7,6 +7,7 @@ import android.os.Build
 import android.os.Environment
 import android.os.Process
 import android.provider.MediaStore
+import com.aa30d.fullscreencamera.R
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -30,6 +31,7 @@ object DiagLog {
         header.appendLine("Fullscreen Camera log")
         header.appendLine("Time: ${stamp("yyyy-MM-dd HH:mm:ss")}")
         header.appendLine("App: ${version(context)}, debuggable: ${isDebuggable(context)}")
+        header.appendLine("Build: ${context.getString(R.string.build_id)}")
         header.appendLine("Android: ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
         header.appendLine("Device: ${Build.MANUFACTURER} ${Build.MODEL}")
         header.appendLine("ABI: ${Build.SUPPORTED_ABIS.joinToString(", ")}")

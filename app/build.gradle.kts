@@ -5,6 +5,15 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+// Short commit hash. It is written into the log of the app, so that a log can be traced to
+// the build it came from. GitHub Actions sets GITHUB_SHA; a local build asks git.
+val buildId: String = System.getenv("GITHUB_SHA")?.take(7)?.takeIf { it.isNotEmpty() }
+    ?: runCatching {
+        val process = ProcessBuilder("git", "rev-parse", "--short=7", "HEAD").start()
+        process.inputStream.bufferedReader().readText().trim()
+    }.getOrNull()?.takeIf { it.isNotEmpty() }
+    ?: "local"
+
 // Optional release signing. Provide the keystore through the environment (see the workflow).
 val releaseKeystore = providers.environmentVariable("KEYSTORE_FILE").orNull
     ?.takeIf { it.isNotBlank() && file(it).exists() }
@@ -19,6 +28,8 @@ android {
         targetSdk = 35
         versionCode = 1
         versionName = "1.0"
+
+        resValue("string", "build_id", buildId)
 
         ndk {
             // The MediaPipe native library is the bulk of the APK, so it is only packaged

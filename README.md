@@ -44,8 +44,9 @@ something else is done on the phone.
 - **Background replacement.** MediaPipe segments the person in real time and the background
   can be replaced with a colour, a gradient or an image picked from the gallery.
 - **Error log.** When background replacement cannot start, the app saves its log to the
-  Downloads folder and shows it, with buttons to save and share it. A long press on the
-  info text in the top corner shows the log at any time.
+  Downloads folder and shows it, with buttons to save and share it. The header of the log
+  names the build it came from. A long press on the info text in the top corner shows the
+  log at any time.
 - **Controls hide themselves** after five seconds without touch, or on a connected display.
   A tap brings them back.
 - **English and Persian only**, following the system language (per-app language is available
