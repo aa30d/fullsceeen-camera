@@ -134,6 +134,17 @@ jobs:
           text=${text//$'\n'/'%0A'}
           echo "::notice title=APK report::$text"
 
+          # What MediaPipe actually ships for its optional usage logging.
+          unzip -p app/build/outputs/apk/debug/app-universal-debug.apk 'classes*.dex' \
+            | strings -n 8 \
+            | grep -E "^L(com/google/mediapipe/tasks/core/logging/[A-Za-z0-9_$]+|com/google/android/datatransport/[a-z/]+|com/google/firebase/encoders/[a-z/]+);$" \
+            | sort -u | head -c 3000 > "$RUNNER_TEMP/logging.txt" || true
+          text=$(cat "$RUNNER_TEMP/logging.txt")
+          text=${text//'%'/'%25'}
+          text=${text//$'\r'/'%0D'}
+          text=${text//$'\n'/'%0A'}
+          echo "::notice title=MediaPipe logging classes::$text"
+
           ./gradlew --no-daemon :app:dependencies --configuration releaseRuntimeClasspath \
             > "$RUNNER_TEMP/dependencies.txt" 2>&1 || true
           {
