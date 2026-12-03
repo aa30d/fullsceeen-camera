@@ -136,9 +136,14 @@ jobs:
 
           # What MediaPipe actually ships for its optional usage logging.
           unzip -p app/build/outputs/apk/debug/app-universal-debug.apk 'classes*.dex' \
-            | strings -n 8 \
-            | grep -E "^L(com/google/mediapipe/tasks/core/logging/[A-Za-z0-9_$]+|com/google/android/datatransport/[a-z/]+|com/google/firebase/encoders/[a-z/]+);$" \
-            | sort -u | head -c 3000 > "$RUNNER_TEMP/logging.txt" || true
+            | strings -n 6 > "$RUNNER_TEMP/dex-strings.txt"
+          {
+            echo "mediapipe logging:"
+            grep -oE "Lcom/google/mediapipe/tasks/core/logging/[A-Za-z0-9_$]+;" "$RUNNER_TEMP/dex-strings.txt" | sort -u
+            for pkg in "com/google/android/datatransport" "com/google/firebase/encoders" "com/google/common" "com/google/protobuf" "com/google/flogger" "com/google/mediapipe"; do
+              echo "$pkg classes: $(grep -oE "L${pkg}/[A-Za-z0-9_$/]+;" "$RUNNER_TEMP/dex-strings.txt" | sort -u | wc -l)"
+            done
+          } | head -c 3000 > "$RUNNER_TEMP/logging.txt" || true
           text=$(cat "$RUNNER_TEMP/logging.txt")
           text=${text//'%'/'%25'}
           text=${text//$'\r'/'%0D'}
