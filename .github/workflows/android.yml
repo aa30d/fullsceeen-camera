@@ -138,6 +138,26 @@ jobs:
           [ "$unsigned" -eq 0 ]
           ! grep -qE "uses-permission: name='android.permission.(RECORD_AUDIO|WRITE_EXTERNAL_STORAGE|READ_EXTERNAL_STORAGE|READ_MEDIA_IMAGES|READ_MEDIA_VIDEO|READ_MEDIA_VISUAL_USER_SELECTED)'" "$report"
 
+      - name: Check the logger of MediaPipe
+        run: |
+          set -o pipefail
+          build_tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)
+          dir="$RUNNER_TEMP/release-dex"
+          rm -rf "$dir"
+          mkdir -p "$dir"
+          unzip -q -o app/build/outputs/apk/release/app-universal-release.apk 'classes*.dex' -d "$dir"
+          "$build_tools/dexdump" -d "$dir"/classes*.dex > "$RUNNER_TEMP/dexdump.txt"
+
+          # Flogger finds the class that logged by walking the stack, so the call that
+          # walks it must still be a call in the release build. Without the keep rules in
+          # app/proguard-rules.pro R8 inlines it and MediaPipe cannot start.
+          if grep -q "Lcom/google/common/flogger/.*CallerFinder;->getStackTraceElement" "$RUNNER_TEMP/dexdump.txt"; then
+            echo "The caller lookup of Flogger is intact in the release build."
+          else
+            echo "::error title=MediaPipe logger broken::Flogger's caller lookup was inlined by R8; MediaPipe will fail to start in the release build."
+            exit 1
+          fi
+
       - name: Upload the debug APK for arm64-v8a
         uses: actions/upload-artifact@v7
         with:
