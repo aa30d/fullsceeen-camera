@@ -15,16 +15,16 @@ jobs:
 
     steps:
       - name: Check out the repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '17'
 
       - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@v6
 
       # Optional: add a base64 encoded keystore as the KEYSTORE_BASE64 secret to sign the
       # release APK with your own key. Without it the release APK is signed with the
@@ -43,20 +43,55 @@ jobs:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-        run: ./gradlew --no-daemon :app:assembleDebug :app:assembleRelease
+        run: |
+          status=0
+          ./gradlew --no-daemon :app:assembleDebug :app:assembleRelease 2>&1 \
+            | tee "$RUNNER_TEMP/gradle.log" || status=$?
+          {
+            echo "## Gradle build: exit code $status"
+            if [ "$status" -ne 0 ]; then
+              echo
+              echo '### Errors'
+              echo '```'
+              grep -E '^e: |error: |ERROR:|FAILURE:|What went wrong|Execution failed|Caused by:|^\* Where|^\* What|A problem occurred' \
+                "$RUNNER_TEMP/gradle.log" | cut -c1-600 | head -c 40000 || true
+              echo '```'
+              echo
+              echo '### Last 120 log lines'
+              echo '```'
+              tail -n 120 "$RUNNER_TEMP/gradle.log" | cut -c1-600
+              echo '```'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"
+
+      - name: Upload the Gradle log
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: gradle-log
+          path: ${{ runner.temp }}/gradle.log
+          if-no-files-found: ignore
 
       - name: Show the APKs
-        run: ls -lh app/build/outputs/apk/debug app/build/outputs/apk/release
+        run: |
+          {
+            echo '## APKs'
+            echo '| File | Size |'
+            echo '| --- | --- |'
+            find app/build/outputs/apk -name '*.apk' -printf '| %f | %s bytes |\n' | sort
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          ls -lh app/build/outputs/apk/debug app/build/outputs/apk/release
 
       - name: Upload the debug APKs
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: fullscreen-camera-debug
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
 
       - name: Upload the release APKs
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: fullscreen-camera-release
           path: |
