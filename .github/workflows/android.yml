@@ -134,7 +134,7 @@ jobs:
           text=${text//$'\n'/'%0A'}
           echo "::notice title=APK report::$text"
 
-          ./gradlew --no-daemon -q :app:dependencies --configuration releaseRuntimeClasspath \
+          ./gradlew --no-daemon :app:dependencies --configuration releaseRuntimeClasspath \
             > "$RUNNER_TEMP/dependencies.txt" 2>&1 || true
           {
             echo '## Release runtime dependencies'
